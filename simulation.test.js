@@ -137,20 +137,28 @@ test('XP magnet pulls gems into pickup range and capture speed shortens circle t
   const g = playing();
   g.enemies = [];
   g.gems = [{ x: 60, y: 0, value: 2, phase: 0 }];
-  advance(g, 0.35);
+  advance(g, 0.6);
   assert.equal(g.gems.length, 0);
   assert.equal(g.player.xp, 2);
+  g.mode = 'choice';
+  g.choice = { type: 'level', level: 2, options: [{ id: 'pickup', amount: 25, qualityIndex: 1 }] };
+  g.choose('pickup');
+  assert.equal(g.player.captureRate, 1.25);
   g.player.x = g.zone.x; g.player.y = g.zone.y; g.player.vx = g.player.vy = 0;
-  g.player.captureRate = 1.25;
   advance(g, 2.4);
   assert.equal(g.mode, 'choice');
   assert.equal(g.choice.type, 'capture');
 });
-test('a gem pulled by the magnet is collected while the player keeps moving', () => {
+test('a magnetized gem trails behind a moving player until the player approaches it', () => {
   const g = playing();
   g.enemies = [];
-  g.gems = [{ x: 60, y: 0, value: 2, phase: 0 }];
+  g.gems = [{ x: -60, y: 0, value: 2, phase: 0 }];
   advance(g, 0.8, { x: 1, y: 0 });
+  assert.equal(g.gems.length, 1);
+  assert.equal(g.gems[0].attracted, true);
+  assert.equal(g.player.xp, 0);
+  g.player.x = g.gems[0].x - 10; g.player.y = g.gems[0].y; g.player.vx = g.player.vy = 0;
+  advance(g, 0.02);
   assert.equal(g.gems.length, 0);
   assert.equal(g.player.xp, 2);
 });
@@ -172,6 +180,46 @@ test('regeneration upgrade heals continuously at the rolled half to one point ra
   advance(g, 1);
   assert.equal(g.player.regen, 0.75);
   assert.ok(g.player.health >= 100.7 && g.player.health <= 100.8);
+});
+test('dash cooldown upgrades reduce the base recharge by the rolled seconds', () => {
+  const g = playing();
+  g.mode = 'choice';
+  g.choice = { type: 'level', level: 2, options: [{ id: 'dashCooldown', amount: 0.4, qualityIndex: 2 }] };
+  g.choose('dashCooldown');
+  assert.equal(g.player.dashCooldownBase, 2.6);
+  assert.ok(g.dash());
+  assert.equal(g.player.dashCooldown, 2.6);
+});
+test('Artemis shots charge three times longer and deal triple damage with a wider bolt', () => {
+  const g = playing();
+  g.enemies = [];
+  g.setGod('Artemis'); g.aimAt(100, 0);
+  assert.ok(g.fire());
+  assert.equal(g.shots[0].damage, 54);
+  assert.equal(g.shots[0].radius, 10);
+  assert.ok(Math.abs(g.shots[0].speed - 520 / 3) < 0.001);
+  assert.equal(g.player.cooldown, 1.5);
+  advance(g, 0.7);
+  assert.ok(g.player.charge > 0.4 && g.player.charge < 0.6);
+});
+test('refusing a blessing boosts later upgrades and schedules that god’s arena hazards', () => {
+  const g = playing();
+  g.enemies = [];
+  g.zone.god = 'Zeus';
+  g.openChoice('capture', 0, g.zone);
+  assert.equal(g.choice.options.length, 4);
+  g.choose('refuseBlessing:Zeus');
+  assert.equal(g.player.upgradeBoost, 1.3);
+  assert.equal(g.player.cursedBlessings[0].god, 'Zeus');
+  g.mode = 'choice';
+  g.choice = { type: 'level', level: 2, options: [{ id: 'damage', amount: 3, qualityIndex: 1 }] };
+  g.choose('damage');
+  assert.equal(g.player.damage, 22);
+  g.player.cursedBlessings[0].nextAt = g.time;
+  g.update(0.02);
+  assert.equal(g.hostileShots.at(-1).type, 'divine');
+  assert.equal(g.hostileShots.at(-1).god, 'Zeus');
+  assert.equal(g.hostileShots.at(-1).damage, 36);
 });
 test('small and large hordes arrive at one and two minutes', () => {
   const g = playing();
@@ -271,6 +319,7 @@ test('dash has a three-second cooldown and ignores damage during movement', () =
   advance(g, 0.2);
   assert.ok(g.player.x > x + 120);
   assert.equal(g.hurtPlayer(20, { x: 10, y: 0 }), true);
+  assert.ok(g.soundEvents.includes('hurt'));
   assert.equal(g.dash(), false);
   advance(g, 2.9);
   assert.equal(g.dash(), true);

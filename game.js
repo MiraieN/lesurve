@@ -45,7 +45,7 @@ function playSound(name) {
     enemy: [[523, 0, 0.09, 0.026], [392, 0.055, 0.12, 0.02]],
     pickup: [[988, 0, 0.1, 0.022]],
     dash: [[294, 0, 0.1, 0.025], [587, 0.07, 0.13, 0.02]],
-    hurt: [[220, 0, 0.13, 0.025], [165, 0.05, 0.16, 0.018]],
+    hurt: [[196, 0, 0.16, 0.045], [130.81, 0.045, 0.2, 0.04], [261.63, 0.025, 0.09, 0.022]],
     capture: [[440, 0, 0.2, 0.035], [554, 0.1, 0.23, 0.03], [659, 0.2, 0.28, 0.03]],
     choose: [[659, 0, 0.12, 0.028], [784, 0.07, 0.17, 0.025]],
     divine: [[392, 0, 0.28, 0.035], [494, 0.08, 0.3, 0.032], [587, 0.16, 0.34, 0.03], [784, 0.27, 0.4, 0.027]],
@@ -161,7 +161,10 @@ function updateHud() {
   setText('level', 'Рівень ' + p.level);
   setText('health-text', formatStat(p.health) + ' / ' + formatStat(p.maxHealth));
   setText('xp-text', p.xp + ' / ' + p.nextXp);
-  setText('dash-status', p.dashCooldown > 0 ? 'Ривок · ' + p.dashCooldown.toFixed(1) + ' с' : 'Ривок готовий');
+  const dashReady = p.dashCooldown <= 0;
+  $('dash-status').classList.toggle('ready', dashReady);
+  $('dash-indicator').classList.toggle('ready', dashReady);
+  setText('dash-label', dashReady ? 'Ривок готовий' : 'Ривок · ' + p.dashCooldown.toFixed(1) + ' с');
   $('health-fill').style.width = (p.health / p.maxHealth * 100) + '%';
   $('xp-fill').style.width = (p.xp / p.nextXp * 100) + '%';
   setText('notice', game.noticeTime > 0 ? game.notice : '');
@@ -210,6 +213,9 @@ function syncDialog() {
     button.className = 'option'; button.type = 'button';
     if (choice.divine) button.classList.add('divine');
     if (choice.rare) button.classList.add('rare');
+    if (choice.qualityIndex !== undefined)
+      button.classList.add(['quality-low', 'quality-mid', 'quality-high'][choice.qualityIndex]);
+    if (choice.id?.startsWith('refuseBlessing:')) button.classList.add('blessing-danger');
     const title = document.createElement('strong'), detail = document.createElement('small');
     title.textContent = choice.title; detail.textContent = choice.detail;
     button.append(title, detail);
@@ -311,6 +317,17 @@ function drawEntities() {
     }
   }
   for (const s of game.hostileShots) {
+    if (s.type === 'divine') {
+      const color = GOD_COLORS[s.god] || '#ff7895';
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(Math.atan2(s.dy, s.dx));
+      ctx.shadowColor = color; ctx.shadowBlur = 22;
+      circle(0, 0, s.radius, color);
+      polygon(0, 0, s.radius * 0.72, 4, Math.PI / 4, '#fff5d9', color);
+      ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-s.radius, -s.radius * 0.45);
+      ctx.lineTo(-s.radius * 1.75, 0); ctx.lineTo(-s.radius, s.radius * 0.45); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      continue;
+    }
     if (s.type === 'rocket') {
       const trail = s.trail || [];
       for (let i = 1; i < trail.length; i++) {
@@ -341,11 +358,19 @@ function drawEntities() {
       circle(s.x, s.y, s.radius * 0.55, '#51caff22');
       continue;
     }
-    ctx.strokeStyle = color + '77'; ctx.lineWidth = 3;
+    ctx.strokeStyle = color + '77'; ctx.lineWidth = Math.max(3, (s.radius || 4) * 0.65);
     ctx.beginPath(); ctx.moveTo(s.x - s.dx * 17, s.y - s.dy * 17); ctx.lineTo(s.x, s.y); ctx.stroke();
-    circle(s.x, s.y, 4, color);
+    if (s.kind === 'Artemis') {
+      ctx.fillStyle = '#d8fff766'; ctx.beginPath(); ctx.arc(s.x, s.y, 14, 0, TAU); ctx.fill();
+    }
+    circle(s.x, s.y, Math.max(4, (s.radius || 5) * 0.65), color);
   }
   const p = game.player;
+  if (p.god === 'Artemis' && p.charge > 0) {
+    ctx.strokeStyle = `rgba(170,255,213,${0.28 + p.charge * 0.65})`;
+    ctx.lineWidth = 2 + p.charge * 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 17 + p.charge * 10, 0, TAU); ctx.stroke();
+  }
   const drop = game.mode === 'intro' ? -100 * (1 - Math.min(1, game.intro / 1.15) ** 2) : 0;
   ctx.globalAlpha = p.invulnerable > 0 && Math.floor(p.invulnerable * 16) % 2 === 0 ? 0.55 : 1;
   circle(p.x + 2, p.y + 5, 14, '#0a171880');

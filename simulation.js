@@ -67,12 +67,13 @@ export class Game {
       x: 0, y: 0, vx: 0, vy: 0, facing: -Math.PI / 2,
       health: 120, maxHealth: 120, speed: 150, damage: 18, interval: 0.5,
       cooldown: 0, god: '', boon: 0, level: 1, xp: 0, nextXp: 5,
-      duet: '', pickupRadius: 70, captureRate: 1,
+      duet: '', pickupRadius: 70, captureRate: 1, upgradeBoost: 1, cursedBlessings: [],
       regen: 0,
       upgradeHistory: {},
       slip: 0, invulnerable: 0, autoRank: 0, autoCooldown: 0,
-      dashCooldown: 0, dashTime: 0, dashX: 0, dashY: 0, sidePush: 45,
-      zeusBounces: 1, zeusBolts: false, artemisSpeed: 520, artemisBounce: false,
+      dashCooldown: 0, dashCooldownBase: DASH_COOLDOWN, dashTime: 0, dashX: 0, dashY: 0, sidePush: 45,
+      zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3, artemisBounce: false, charge: 0,
+      divineDamageMultiplier: 1,
       poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2
     };
     this.zone = { x: 0, y: -145, god: GODS[Math.floor(this.random() * 3)], progress: 0, captured: false };
@@ -96,7 +97,8 @@ export class Game {
       pickup: [[15, 'чутка'], [25, 'норм так'], [35, 'немало']],
       captureRate: [[15, 'чутка'], [25, 'норм так'], [35, 'немало']],
       regen: [[0.5, 'чутка'], [0.75, 'норм так'], [1, 'немало']],
-      sidePush: [[15, 'чутка'], [30, 'норм так'], [45, 'немало']]
+      sidePush: [[15, 'чутка'], [30, 'норм так'], [45, 'немало']],
+      dashCooldown: [[0.2, 'чутка'], [0.3, 'норм так'], [0.4, 'немало']]
     }[option.id];
     if (!variants) return option;
     const history = this.player.upgradeHistory[option.id] || [0, 0, 0];
@@ -184,6 +186,13 @@ export class Game {
     this.notify('Бос на арені!');
     return boss;
   }
+  spawnBlessingHazard(god) {
+    const angle = this.random() * TAU;
+    const origin = { x: Math.cos(angle) * ARENA.x * 0.97, y: Math.sin(angle) * ARENA.y * 0.97 };
+    const aim = unit(this.player.x - origin.x, this.player.y - origin.y);
+    this.hostileShots.push({ type: 'divine', god, x: origin.x, y: origin.y, dx: aim.x, dy: aim.y,
+      age: 0, speed: 380, damage: 36, radius: 25 });
+  }
   summonMinions(boss, count) {
     this.makeRoom(count);
     const angle = this.random() * TAU;
@@ -209,7 +218,7 @@ export class Game {
     const p = this.player;
     if (this.mode !== 'playing' || p.dashCooldown > 0) return false;
     p.dashX = Math.cos(p.facing); p.dashY = Math.sin(p.facing);
-    p.dashTime = 0.18; p.dashCooldown = DASH_COOLDOWN;
+    p.dashTime = 0.18; p.dashCooldown = p.dashCooldownBase;
     p.vx = p.vy = 0;
     this.sound('dash');
     this.effect(p.x, p.y, '#82eaff', 35);
@@ -241,21 +250,25 @@ export class Game {
     if (this.mode !== 'playing' || p.cooldown > 0) return false;
     this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) });
     this.sound('shoot');
-    p.cooldown = p.interval;
+    p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : 1);
+    p.charge = 0;
     return true;
   }
   makeShot(direction, auto = false, x = this.player.x, y = this.player.y, damage = this.player.damage, canSplit = true, targetId = null) {
     const p = this.player;
     const kind = auto ? 'side' : p.god;
     if (kind === 'Zeus') { this.castLightning(direction, x, y, Math.max(1, Math.round(damage / 2))); return; }
+    if (kind === 'Artemis') damage *= 3 * p.divineDamageMultiplier;
+    else if (kind === 'Poseidon') damage *= p.divineDamageMultiplier;
     this.shots.push({
       x, y, dx: direction.x, dy: direction.y, kind, damage, auto, canSplit,
       speed: kind === 'side' ? 600 : kind === 'Poseidon' ? p.poseidonSpeed : kind === 'Artemis' ? p.artemisSpeed : 520,
-      radius: kind === 'Poseidon' ? 17 * p.poseidonSize : 5,
+      radius: kind === 'Poseidon' ? 17 * p.poseidonSize : kind === 'Artemis' ? 10 : 5,
       age: 0, hit: new Set(), bounced: false, targetId
     });
   }
   castLightning(direction, x, y, damage) {
+    damage = Math.round(damage * this.player.divineDamageMultiplier);
     const range = 450;
     let target = null, nearest = range;
     for (const e of this.enemies) {
@@ -381,6 +394,7 @@ export class Game {
       { id: 'health', title: 'Життєва сила', baseDetail: 'Здоров’я та зцілення' },
       { id: 'pickup', title: 'Магніт досвіду', baseDetail: 'Дальший підбір XP' },
       { id: 'captureRate', title: 'Провідник дару', baseDetail: 'Швидше захоплення кіл' },
+      { id: 'dashCooldown', title: 'Перезарядка ривка', baseDetail: 'Швидше відновлення ривка' },
       { id: 'regen', title: 'Відновлення', baseDetail: 'Регенерація здоров’я' }
     ];
     if (!this.player.autoRank) pool.push({ id: 'auto', title: 'Бічний вартовий', detail: 'Автоатака вдвічі частіша за основну, ¼ її шкоди' });
@@ -427,6 +441,9 @@ export class Game {
       const index = Math.floor(this.random() * choices.length);
       options.push(this.rollUpgrade(choices.splice(index, 1)[0]));
     }
+    if (type === 'capture' && zone)
+      options.push({ id: 'refuseBlessing:' + zone.god, title: 'Відмовитись від благословення',
+        detail: '+30% до всіх наступних покращень · небезпечні снаряди бога' });
     this.choice = { type, level, zone, options };
     this.mode = 'choice';
   }
@@ -435,29 +452,37 @@ export class Game {
     const selected = this.choice.options.find(option => option.id === id);
     if (!selected) return;
     const p = this.player;
-    const amount = selected.amount;
+    const amount = selected.amount === undefined ? 0 : selected.amount * p.upgradeBoost;
     if (selected.qualityIndex !== undefined) {
       const history = p.upgradeHistory[id] || [0, 0, 0];
       history[selected.qualityIndex]++;
       p.upgradeHistory[id] = history;
     }
-    if (id === 'damage') p.damage += amount || 3;
+    if (id === 'damage') p.damage += Math.round(amount || 3);
     if (id === 'rate') p.interval = Math.max(0.2, p.interval * (1 - (amount || 15) / 100));
     if (id === 'speed') p.speed *= 1 + (amount || 10) / 100;
-    if (id === 'health') { p.maxHealth += amount || 20; p.health = Math.min(p.maxHealth, p.health + (amount || 20)); }
-    if (id === 'pickup') p.pickupRadius *= 1 + (amount || 25) / 100;
+    if (id === 'health') { p.maxHealth += Math.round(amount || 20); p.health = Math.min(p.maxHealth, p.health + Math.round(amount || 20)); }
+    if (id === 'pickup') { p.pickupRadius *= 1 + (amount || 25) / 100; p.captureRate *= 1 + (amount || 25) / 100; }
     if (id === 'captureRate') p.captureRate *= 1 + (amount || 25) / 100;
     if (id === 'regen') p.regen += amount || 0.75;
+    if (id === 'dashCooldown') p.dashCooldownBase = Math.max(1.2, p.dashCooldownBase - (amount || 0.3));
+    if (id.startsWith('refuseBlessing:')) {
+      const god = id.slice('refuseBlessing:'.length);
+      p.upgradeBoost = 1.3;
+      p.cursedBlessings.push({ god, nextAt: this.time + 12 });
+      this.notify('Відмова від ' + god + ': підсилення зросли, але снаряди бога наближаються!');
+    }
     if (id === 'auto') { p.autoRank = 1; p.autoCooldown = 0; }
     if (id === 'sidePush') p.sidePush += amount || 30;
     if (id === 'god' || id.startsWith('unlock:')) this.setGod(id === 'god' ? this.choice.zone.god : id.slice(7));
     if (id.startsWith('duet:')) this.setDuet(id.slice(5));
+    if (selected.divine && !id.startsWith('refuseBlessing:')) p.divineDamageMultiplier *= p.upgradeBoost;
     if (id === 'zeusBounce') { p.zeusBounces++; p.boon++; }
     if (id === 'zeusBolts') { p.zeusBolts = true; p.boon++; }
-    if (id === 'artemisSpeed') { p.artemisSpeed *= 1.2; p.boon++; }
+    if (id === 'artemisSpeed') { p.artemisSpeed *= 1 + 0.2 * p.upgradeBoost; p.boon++; }
     if (id === 'artemisBounce') { p.artemisBounce = true; p.boon++; }
-    if (id === 'poseidonSize') { p.poseidonSize *= 1.25; p.boon++; }
-    if (id === 'poseidonSlow') { p.poseidonSpeed = Math.max(80, p.poseidonSpeed * 0.85); p.boon++; }
+    if (id === 'poseidonSize') { p.poseidonSize *= 1 + 0.25 * p.upgradeBoost; p.boon++; }
+    if (id === 'poseidonSlow') { p.poseidonSpeed = Math.max(80, p.poseidonSpeed * (1 - 0.15 * p.upgradeBoost)); p.boon++; }
     if (id === 'poseidonPush') { p.poseidonTransfers++; p.boon++; }
     if (this.choice.type === 'duet') {
       this.postBossGiftUsed = true;
@@ -471,7 +496,7 @@ export class Game {
   setGod(god) {
     const p = this.player;
     if (p.god === god) return;
-    Object.assign(p, { god, boon: 1, zeusBounces: 1, zeusBolts: false, artemisSpeed: 520,
+    Object.assign(p, { god, boon: 1, zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3,
       artemisBounce: false, poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2 });
   }
   setDuet(god) {
@@ -531,11 +556,18 @@ export class Game {
     this.time += dt;
     this.noticeTime = Math.max(0, this.noticeTime - dt);
     p.cooldown = Math.max(0, p.cooldown - dt);
+    p.charge = p.god === 'Artemis' ? Math.max(0, 1 - p.cooldown / (p.interval * 3)) : 0;
     p.dashCooldown = Math.max(0, p.dashCooldown - dt);
     if (fireHeld) this.fire();
     p.slip = Math.max(0, p.slip - dt);
     p.invulnerable = Math.max(0, p.invulnerable - dt);
     if (p.regen > 0 && p.health > 0) p.health = Math.min(p.maxHealth, p.health + p.regen * dt);
+    for (const curse of p.cursedBlessings) {
+      if (this.time >= curse.nextAt) {
+        this.spawnBlessingHazard(curse.god);
+        curse.nextAt = this.time + 18 + this.random() * 10;
+      }
+    }
     const dir = unit(input.x, input.y);
     const moving = dir.x !== 0 || dir.y !== 0;
     if (p.dashTime > 0) {
@@ -630,8 +662,8 @@ export class Game {
         if (s.trail.length > 14) s.trail.shift();
       }
       s.x += s.dx * (s.speed || 240) * dt; s.y += s.dy * (s.speed || 240) * dt; s.age += dt;
-      if (segmentHit(old, s, p, s.type === 'rocket' ? 14 : 12)) {
-        this.hurtPlayer(s.damage || 12, old, s.type === 'rocket' ? 125 : 90); return false;
+      if (segmentHit(old, s, p, s.radius || (s.type === 'rocket' ? 14 : 12))) {
+        this.hurtPlayer(s.damage || 12, old, s.type === 'divine' ? 180 : s.type === 'rocket' ? 125 : 90); return false;
       }
       return s.age < 6 && insideArena(s);
     });
@@ -694,12 +726,11 @@ export class Game {
     this.gems = this.gems.filter(g => {
       const d = distance(g, p);
       if (d < 23) { this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false; }
-      if (d < p.pickupRadius) {
+      if (d < p.pickupRadius) g.attracted = true;
+      if (g.attracted) {
         const toward = unit(p.x - g.x, p.y - g.y);
-        const step = Math.min(d, 420 * dt);
+        const step = Math.min(d, 78 * dt);
         g.x += toward.x * step; g.y += toward.y * step;
-        // Snap through the pickup radius so a moving player cannot keep a gem
-        // hovering just outside the collision check on every simulation tick.
         if (distance(g, p) < 23) {
           this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false;
         }
