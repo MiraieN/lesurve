@@ -72,6 +72,10 @@ h1 { margin: 6px 0; font-size: clamp(22px, 4vw, 30px); line-height: 1.2; }
 .dialog p { margin: 0 0 18px; color: #a9c1b8; font-size: 14px; line-height: 1.45; }
 .options { display: grid; gap: 7px; }
 .option { text-align: left; border: 1px solid #405b57; border-radius: 10px; padding: 10px 13px; background: #263d40; color: #e6f5ef; }
+.option.divine { border-color: #e9c96f; background: linear-gradient(110deg, #403928, #2d3636); box-shadow: inset 3px 0 #ffdf79, 0 0 18px #e8bd4833; }
+.option.divine strong::before { content: '✦ '; color: #ffe17f; }
+.option.rare { border-color: #db9eff; background: linear-gradient(110deg, #3c2c48, #2d303e); box-shadow: inset 3px 0 #d99bff, 0 0 20px #bd7ee944; }
+.option.rare strong::before { content: '✧ '; color: #e6b6ff; }
 .option strong, .option small { display: block; }
 .option small { margin-top: 2px; color: #aec7bc; font-size: 12px; }
 .option:focus-visible, #pause:focus-visible { outline: 2px solid #8ce9bd; outline-offset: 2px; }

@@ -68,6 +68,7 @@ test('player starts faster and sturdier with a readable opening spawn pace', () 
 test('capture pauses and unlocks an optional automatic attack', () => {
   const g = playing();
   g.enemies = [];
+  g.random = () => 0.99;
   g.player.x = g.zone.x; g.player.y = g.zone.y;
   advance(g, 3.1);
   assert.equal(g.mode, 'choice');
@@ -91,7 +92,10 @@ test('XP queues choices and unlocks a divine power at its milestone', () => {
       fifth = true;
       assert.ok(g.choice.options.some(o => o.id === 'unlock:Zeus'));
       g.choose('unlock:Zeus');
-    } else g.choose('damage');
+    } else {
+      const regular = g.choice.options.find(option => !option.divine) || g.choice.options[0];
+      g.choose(regular.id);
+    }
   }
   assert.ok(fifth);
   assert.ok(g.player.god);
@@ -105,16 +109,82 @@ test('XP requirements grow every level', () => {
   assert.equal(g.player.level, 2);
   assert.equal(g.player.nextXp, xpRequired(2));
 });
+test('each level offers three random choices and highlights divine upgrades', () => {
+  const g = playing();
+  g.setGod('Artemis');
+  g.random = () => 0.5;
+  g.openChoice('level', 2);
+  assert.equal(g.choice.options.length, 3);
+  const divine = g.choice.options.find(option => option.divine);
+  assert.equal(divine.id, 'artemisSpeed');
+  assert.equal(divine.divine, true);
+  g.openChoice('level', 3);
+  assert.equal(g.choice.options.length, 3);
+  assert.equal(g.choice.options.filter(option => option.divine).length, 0);
+});
+test('regular upgrade values use three named sizes and repeat history raises the small size odds', () => {
+  const g = playing();
+  g.random = () => 0.55;
+  const first = g.rollUpgrade({ id: 'damage', title: 'Сила', baseDetail: 'Збільшити шкоду' });
+  assert.equal(first.amount, 3);
+  assert.equal(first.quality, 'норм так');
+  g.player.upgradeHistory.damage = [10, 0, 0];
+  const repeated = g.rollUpgrade({ id: 'damage', title: 'Сила', baseDetail: 'Збільшити шкоду' });
+  assert.equal(repeated.amount, 2);
+  assert.equal(repeated.quality, 'чутка');
+});
+test('XP magnet pulls gems into pickup range and capture speed shortens circle time', () => {
+  const g = playing();
+  g.enemies = [];
+  g.gems = [{ x: 60, y: 0, value: 2, phase: 0 }];
+  advance(g, 0.35);
+  assert.equal(g.gems.length, 0);
+  assert.equal(g.player.xp, 2);
+  g.player.x = g.zone.x; g.player.y = g.zone.y; g.player.vx = g.player.vy = 0;
+  g.player.captureRate = 1.25;
+  advance(g, 2.4);
+  assert.equal(g.mode, 'choice');
+  assert.equal(g.choice.type, 'capture');
+});
+test('damage upgrades apply the rolled value and record the selected quality', () => {
+  const g = playing();
+  g.mode = 'choice';
+  g.choice = { type: 'level', level: 2, options: [{ id: 'damage', amount: 4, qualityIndex: 2 }] };
+  g.choose('damage');
+  assert.equal(g.player.damage, 22);
+  assert.deepEqual(g.player.upgradeHistory.damage, [0, 0, 1]);
+  assert.ok(g.soundEvents.includes('choose'));
+});
+test('regeneration upgrade heals continuously at the rolled half to one point rate', () => {
+  const g = playing();
+  g.player.health = 100;
+  g.mode = 'choice';
+  g.choice = { type: 'level', level: 2, options: [{ id: 'regen', amount: 0.75, qualityIndex: 1 }] };
+  g.choose('regen');
+  advance(g, 1);
+  assert.equal(g.player.regen, 0.75);
+  assert.ok(g.player.health >= 100.7 && g.player.health <= 100.8);
+});
 test('small and large hordes arrive at one and two minutes', () => {
   const g = playing();
   g.enemies = [];
   g.time = 59.99;
   g.update(0.02);
-  assert.equal(g.enemies.length, 10);
+  assert.equal(g.enemies.length, 30);
   g.time = 119.99;
   g.update(0.02);
-  assert.equal(g.enemies.length, 28);
+  assert.equal(g.enemies.length, 48);
   assert.equal(g.nextHorde, 180);
+});
+test('regular enemy groups gain one spawn every 30 seconds, including rare-only time', () => {
+  const atStart = playing(); atStart.enemies = []; atStart.time = 29.99; atStart.spawnTimer = 1.9;
+  atStart.update(0.02);
+  assert.equal(atStart.enemies.length, 3);
+  const later = playing(); later.enemies = []; later.time = 89.99; later.nextHorde = 120;
+  later.spawnTimer = 1.9; later.rareOnly = true;
+  later.update(0.02);
+  assert.equal(later.enemies.length, 5);
+  assert.ok(later.enemies.every(enemy => enemy.rare));
 });
 test('each god offers upgrades only at its own level interval', () => {
   for (const [god, interval] of Object.entries(GOD_LEVELS)) {
@@ -160,6 +230,29 @@ test('Artemis pierces once per enemy and Poseidon pushes without disappearing', 
   const b = g.spawn(false, 1, true);
   assert.equal(g.hitShot({ kind: 'Poseidon', damage: 18, hit: new Set(), dx: 1, dy: 0 }, b), false);
   assert.ok(b.pushX > 0);
+});
+test('three god duets add electric, push, and bounce effects while keeping the main god', () => {
+  const g = playing(); g.enemies = [];
+  const a = g.spawn(false, 0, true), b = g.spawn(false, 1, true);
+  Object.assign(a, { x: 0, y: 0 }); Object.assign(b, { x: 25, y: 0 });
+  g.setGod('Poseidon'); g.setDuet('Zeus');
+  g.hitShot({ kind: 'Poseidon', damage: 18, dx: 1, dy: 0, hit: new Set() }, a);
+  g.spreadPushes();
+  assert.equal(g.player.god, 'Poseidon'); assert.equal(g.player.duet, 'Zeus');
+  assert.equal(b.health, 33);
+
+  const h = playing(); h.enemies = [];
+  const first = h.spawn(false, 0, true), second = h.spawn(false, 1, true);
+  Object.assign(first, { x: 0, y: 0 }); Object.assign(second, { x: 100, y: 0 });
+  h.setGod('Artemis'); h.setDuet('Zeus');
+  h.hitShot({ kind: 'Artemis', damage: 18, dx: 1, dy: 0, hit: new Set() }, first);
+  assert.equal(second.health, 33);
+
+  const k = playing(); k.enemies = [];
+  const target = k.spawn(false, 0, true); Object.assign(target, { x: 0, y: 0 });
+  k.setGod('Artemis'); k.setDuet('Poseidon');
+  k.hitShot({ kind: 'Artemis', damage: 18, dx: 1, dy: 0, hit: new Set() }, target);
+  assert.ok(target.pushX > 0);
 });
 test('dash has a three-second cooldown and ignores damage during movement', () => {
   const g = playing(); g.enemies = [];
@@ -210,6 +303,24 @@ test('five-minute boss summons minions and fires at the player', () => {
   assert.ok(g.player.health < hp);
   g.damageEnemy(boss, 10000);
   assert.equal(g.gems.at(-1).value, 50);
+});
+test('the first defeated boss opens two distant gifts from other gods, only one can be claimed', () => {
+  const g = playing(); g.setGod('Poseidon');
+  const boss = g.spawnBoss(); g.damageEnemy(boss, 9999);
+  const gifts = g.zones.filter(zone => zone.kind === 'duet');
+  assert.equal(gifts.length, 2);
+  assert.ok(gifts.every(zone => zone.god !== 'Poseidon'));
+  assert.ok(Math.hypot(gifts[0].x - gifts[1].x, gifts[0].y - gifts[1].y) > 1000);
+  const gift = gifts[0];
+  g.enemies = [];
+  g.player.x = gift.x; g.player.y = gift.y; g.player.vx = g.player.vy = 0;
+  advance(g, 3.1);
+  assert.equal(g.choice.type, 'duet');
+  assert.equal(g.choice.options.length, 3);
+  assert.ok(g.choice.options.some(option => option.id === 'duet:' + gift.god && option.divine));
+  g.choose('duet:' + gift.god);
+  assert.equal(g.player.god, 'Poseidon'); assert.equal(g.player.duet, gift.god);
+  assert.ok(gifts.every(zone => zone.inactive));
 });
 test('enemy death drops XP and rare enemies appear on schedule', () => {
   const g = playing();

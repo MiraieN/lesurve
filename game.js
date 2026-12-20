@@ -7,10 +7,57 @@ const $ = id => document.getElementById(id);
 const keys = new Set();
 let width = 0, height = 0, pixelRatio = 1, zoom = 1;
 let camera = { x: 0, y: 0 }, pointer = null, last = 0, accumulator = 0;
-let fireHeld = false;
+let fireHeld = false, hasAimed = false;
 let shownDialog = '', previousMode = game.mode;
+let audioContext = null;
+const soundTimes = new Map();
 const STEP = 1 / 60;
 const TAU = Math.PI * 2;
+
+function primeAudio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  if (!audioContext) audioContext = new Audio();
+  if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+}
+function pianoNote(frequency, start, duration, volume = 0.035) {
+  if (!audioContext) return;
+  for (const [harmonic, strength] of [[1, 1], [2, 0.17], [3, 0.055]]) {
+    const oscillator = audioContext.createOscillator(), envelope = audioContext.createGain();
+    oscillator.type = 'sine'; oscillator.frequency.setValueAtTime(frequency * harmonic, start);
+    envelope.gain.setValueAtTime(0.0001, start);
+    envelope.gain.exponentialRampToValueAtTime(volume * strength, start + 0.008);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(envelope); envelope.connect(audioContext.destination);
+    oscillator.start(start); oscillator.stop(start + duration + 0.02);
+  }
+}
+function playSound(name) {
+  if (!audioContext || audioContext.state !== 'running') return;
+  const now = audioContext.currentTime, previous = soundTimes.get(name) || -10;
+  const throttle = name === 'shoot' ? 0.075 : name === 'hit' ? 0.055 : 0;
+  if (now - previous < throttle) return;
+  soundTimes.set(name, now);
+  const patterns = {
+    shoot: [[784, 0, 0.055, 0.014]],
+    hit: [[659, 0, 0.045, 0.014]],
+    enemy: [[523, 0, 0.09, 0.026], [392, 0.055, 0.12, 0.02]],
+    pickup: [[988, 0, 0.1, 0.022]],
+    dash: [[294, 0, 0.1, 0.025], [587, 0.07, 0.13, 0.02]],
+    hurt: [[220, 0, 0.13, 0.025], [165, 0.05, 0.16, 0.018]],
+    capture: [[440, 0, 0.2, 0.035], [554, 0.1, 0.23, 0.03], [659, 0.2, 0.28, 0.03]],
+    choose: [[659, 0, 0.12, 0.028], [784, 0.07, 0.17, 0.025]],
+    divine: [[392, 0, 0.28, 0.035], [494, 0.08, 0.3, 0.032], [587, 0.16, 0.34, 0.03], [784, 0.27, 0.4, 0.027]],
+    rare: [[330, 0, 0.35, 0.04], [415, 0.07, 0.38, 0.034], [494, 0.15, 0.42, 0.03], [659, 0.25, 0.5, 0.027], [988, 0.4, 0.5, 0.022]],
+    level: [[523, 0, 0.35, 0.04], [659, 0.07, 0.4, 0.035], [784, 0.15, 0.44, 0.032], [1046, 0.28, 0.55, 0.028]],
+    boss: [[164.81, 0, 0.48, 0.04], [196, 0.12, 0.5, 0.035], [246.94, 0.25, 0.55, 0.03]],
+    gift: [[523, 0, 0.32, 0.035], [659, 0.1, 0.36, 0.032], [784, 0.2, 0.42, 0.03]]
+  };
+  for (const [frequency, offset, duration, volume] of patterns[name] || [])
+    pianoNote(frequency, now + offset, duration, volume);
+}
+document.addEventListener('pointerdown', primeAudio, true);
+document.addEventListener('keydown', primeAudio, true);
 
 function resize() {
   const rect = canvas.getBoundingClientRect();
@@ -28,6 +75,7 @@ function screenToWorld(x, y) {
 function updatePointer(event) {
   const rect = canvas.getBoundingClientRect();
   pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  hasAimed = true;
   const aim = screenToWorld(pointer.x, pointer.y);
   game.aimAt(aim.x, aim.y);
 }
@@ -47,7 +95,7 @@ window.addEventListener('pointerup', event => { if (event.button === 0) fireHeld
 window.addEventListener('pointercancel', () => { fireHeld = false; });
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 function restart() {
-  game.reset(); camera = { x: 0, y: 0 }; keys.clear(); accumulator = 0; fireHeld = false;
+  game.reset(); camera = { x: 0, y: 0 }; keys.clear(); accumulator = 0; fireHeld = false; hasAimed = false;
   shownDialog = ''; pointer = null;
 }
 function togglePause() {
@@ -113,7 +161,11 @@ function updateHud() {
   $('health-fill').style.width = (p.health / p.maxHealth * 100) + '%';
   $('xp-fill').style.width = (p.xp / p.nextXp * 100) + '%';
   setText('notice', game.noticeTime > 0 ? game.notice : '');
-  const boonText = [p.god && p.god + ' · ' + p.boon, p.autoRank && 'Бічний вартовий', p.slip > 0 && 'Ковзання · ' + Math.ceil(p.slip) + ' с'].filter(Boolean);
+  const boonText = [p.god && p.god + ' · ' + p.boon, p.duet && 'Дует ' + p.god + ' + ' + p.duet,
+    p.pickupRadius > 70 && 'Магніт XP · ' + Math.round((p.pickupRadius / 70 - 1) * 100) + '%',
+    p.captureRate > 1 && 'Захоплення · ' + Math.round((p.captureRate - 1) * 100) + '%',
+    p.regen > 0 && 'Регенерація · ' + p.regen.toFixed(1).replace('.', ',') + '/с',
+    p.autoRank && 'Бічний вартовий', p.slip > 0 && 'Ковзання · ' + Math.ceil(p.slip) + ' с'].filter(Boolean);
   const signature = boonText.join('|');
   if ($('boons').dataset.signature !== signature) {
     $('boons').replaceChildren(...boonText.map(text => {
@@ -133,8 +185,9 @@ function syncDialog() {
   overlay.hidden = false;
   let choices;
   if (game.mode === 'choice') {
-    $('dialog-kicker').textContent = game.choice.type === 'capture' ? 'Божественне коло' : 'Новий рівень';
-    $('dialog-title').textContent = game.choice.type === 'capture' ? 'Обери благодать' : 'Рівень ' + game.choice.level;
+    const capture = game.choice.type === 'capture', duet = game.choice.type === 'duet';
+    $('dialog-kicker').textContent = capture ? 'Божественне коло' : duet ? 'Два боги · одна сила' : 'Новий рівень';
+    $('dialog-title').textContent = capture ? 'Обери благодать' : duet ? 'Обери дар' : 'Рівень ' + game.choice.level;
     $('dialog-description').textContent = 'Час зупинено. Обери одне покращення.';
     choices = game.choice.options.map((o, i) => ({ ...o, title: (i + 1) + '. ' + o.title, action: () => game.choose(o.id) }));
   } else if (game.mode === 'dead') {
@@ -151,6 +204,8 @@ function syncDialog() {
   for (const choice of choices) {
     const button = document.createElement('button');
     button.className = 'option'; button.type = 'button';
+    if (choice.divine) button.classList.add('divine');
+    if (choice.rare) button.classList.add('rare');
     const title = document.createElement('strong'), detail = document.createElement('small');
     title.textContent = choice.title; detail.textContent = choice.detail;
     button.append(title, detail);
@@ -211,10 +266,9 @@ function drawArena() {
   ctx.beginPath(); ctx.ellipse(0, 0, ARENA.x - 13, ARENA.y - 13, 0, 0, TAU);
   ctx.setLineDash([5, 12]); ctx.strokeStyle = '#739d84'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
 }
-function drawZone() {
-  const z = game.zone;
-  if (z.captured) return;
-  const color = GOD_COLORS[z.god];
+function drawZone(z) {
+  if (z.captured || z.inactive) return;
+  const color = z.inactive ? '#73827e' : GOD_COLORS[z.god];
   circle(z.x, z.y, 58, color + '16');
   ctx.strokeStyle = color; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.arc(z.x, z.y, 58, 0, TAU); ctx.stroke();
@@ -224,14 +278,17 @@ function drawZone() {
     ctx.beginPath(); ctx.arc(z.x, z.y, 65, -Math.PI / 2, -Math.PI / 2 + TAU * z.progress / 3); ctx.stroke();
   }
   ctx.textAlign = 'center'; ctx.font = '600 14px system-ui'; ctx.fillStyle = color;
-  ctx.fillText(z.god + ' · Благодать', z.x, z.y + 82);
+  ctx.fillText(z.kind === 'duet' ? 'Дует · ' + z.god : z.god + ' · Благодать', z.x, z.y + 82);
   ctx.font = '11px system-ui'; ctx.fillStyle = '#d1e2d7';
   ctx.fillText(z.progress > 0 ? z.progress.toFixed(1) + ' / 3 с' : 'Стій нерухомо 3 с', z.x, z.y + 97);
 }
 function drawEntities() {
   for (const gem of game.gems) {
     const y = gem.y + Math.sin(game.time * 3 + gem.phase) * 2;
-    polygon(gem.x, y, gem.boss ? 11 : 7, 4, 0, gem.boss ? '#ffd45c' : '#79f0da', gem.boss ? '#fff1b0' : '#c6fff1');
+    const radius = gem.boss ? 14 : 4 + Math.log2(gem.value + 1) * 1.2;
+    const color = gem.boss ? '#ffd45c' : gem.value >= 12 ? '#d58cff' : gem.value >= 5 ? '#829bff' : gem.value >= 2 ? '#72eed8' : '#a2d5ff';
+    circle(gem.x, y, radius + 3, color + '24');
+    polygon(gem.x, y, radius, 4, Math.PI / 4, color, gem.boss ? '#fff1b0' : gem.value >= 5 ? '#f0d0ff' : '#d5fff3');
   }
   for (const e of game.enemies) {
     if (e.boss && e.shotTimer < 0.65) {
@@ -297,7 +354,7 @@ function render() {
   ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   ctx.fillStyle = '#101b21'; ctx.fillRect(0, 0, width, height);
   ctx.save(); ctx.translate(width / 2, height / 2); ctx.scale(zoom, zoom); ctx.translate(-camera.x, -camera.y);
-  drawArena(); drawZone(); drawEntities(); ctx.restore();
+  drawArena(); for (const zone of game.zones) drawZone(zone); drawEntities(); ctx.restore();
   if (pointer && game.mode === 'playing') {
     const { x, y } = pointer;
     ctx.strokeStyle = '#d1ffe9'; ctx.lineWidth = 1.5;
@@ -321,7 +378,7 @@ function frame(now) {
       if (a) game.aimAt(a.x, a.y);
       game.setView({ left: camera.x - width / zoom / 2, right: camera.x + width / zoom / 2,
         top: camera.y - height / zoom / 2, bottom: camera.y + height / zoom / 2 });
-      game.update(STEP, movement(), fireHeld); accumulator -= STEP;
+      game.update(STEP, movement(), fireHeld || hasAimed); accumulator -= STEP;
       if (!['intro', 'playing'].includes(game.mode)) { accumulator = 0; keys.clear(); fireHeld = false; break; }
     }
   } else accumulator = 0;
@@ -337,6 +394,7 @@ function frame(now) {
   game.setView({ left: camera.x - visibleWidth / 2, right: camera.x + visibleWidth / 2,
     top: camera.y - visibleHeight / 2, bottom: camera.y + visibleHeight / 2 });
   render(); updateHud(); syncDialog();
+  for (const name of game.soundEvents.splice(0)) playSound(name);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
