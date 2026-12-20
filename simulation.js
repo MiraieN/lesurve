@@ -730,7 +730,8 @@ export class Game {
       if (d < p.pickupRadius) g.attracted = true;
       if (g.attracted) {
         const toward = unit(p.x - g.x, p.y - g.y);
-        const step = Math.min(d, 78 * dt);
+        g.pullSpeed = Math.min(600, (g.pullSpeed || 0) + 2400 * dt);
+        const step = Math.min(d, g.pullSpeed * dt);
         g.x += toward.x * step; g.y += toward.y * step;
         if (distance(g, p) < 23) {
           this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false;

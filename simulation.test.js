@@ -149,16 +149,13 @@ test('XP magnet pulls gems into pickup range and capture speed shortens circle t
   assert.equal(g.mode, 'choice');
   assert.equal(g.choice.type, 'capture');
 });
-test('a magnetized gem trails behind a moving player until the player approaches it', () => {
+test('a magnetized gem quickly accelerates and catches a moving player', () => {
   const g = playing();
   g.enemies = [];
   g.gems = [{ x: -60, y: 0, value: 2, phase: 0 }];
-  advance(g, 0.8, { x: 1, y: 0 });
-  assert.equal(g.gems.length, 1);
-  assert.equal(g.gems[0].attracted, true);
-  assert.equal(g.player.xp, 0);
-  g.player.x = g.gems[0].x - 10; g.player.y = g.gems[0].y; g.player.vx = g.player.vy = 0;
-  advance(g, 0.02);
+  advance(g, 0.1, { x: 1, y: 0 });
+  assert.ok(g.gems[0].pullSpeed > 200 && g.gems[0].pullSpeed < 600);
+  advance(g, 0.7, { x: 1, y: 0 });
   assert.equal(g.gems.length, 0);
   assert.equal(g.player.xp, 2);
 });
