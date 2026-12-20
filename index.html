@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d22">
+  <title>2Survival — Арена</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="arena">
+    <canvas id="game" aria-label="Ігрова арена. Рух WASD, приціл мишею, постріл лівою кнопкою."></canvas>
+    <div class="hud">
+      <section class="vitals" aria-label="Стан героя">
+        <div class="brand"><span class="sigil">◇</span><span>2SURVIVAL</span><span class="edition">ARENA</span></div>
+        <div class="stats"><span id="level">Рівень 1</span></div>
+        <div class="meter health"><i id="health-fill"></i></div>
+        <div class="meter-label"><span>Здоров’я</span><strong id="health-text">100 / 100</strong></div>
+        <div class="meter xp"><i id="xp-fill"></i></div>
+        <div class="meter-label"><span>Досвід</span><strong id="xp-text">0 / 5</strong></div>
+      </section>
+      <section class="clock" aria-label="Час забігу">
+        <span class="clock-label">Час</span><strong id="time">00:00</strong><small id="wave-info">Орда через 01:00</small>
+      </section>
+      <section class="boss-panel" id="boss-panel" hidden aria-label="Здоров’я босів">
+        <div><strong id="boss-name">Бос</strong><span id="boss-health"></span></div>
+        <div class="boss-meter"><i id="boss-fill"></i></div>
+      </section>
+      <div class="right">
+        <button id="pause" type="button" aria-label="Пауза">Ⅱ <span>Пауза</span></button>
+        <div id="dash-status" class="dash-status">Ривок готовий</div>
+        <div id="boons" class="boons"></div>
+      </div>
+      <div id="notice" class="notice" role="status"></div>
+      <div class="controls"><span><kbd>W A S D</kbd> Рух</span><span><kbd>Миша</kbd> Приціл</span><span><kbd>ЛКМ</kbd> Постріл</span><span><kbd>ПКМ</kbd> Ривок</span><span><kbd>Esc</kbd> Пауза</span></div>
+    </div>
+    <div id="overlay" class="overlay" hidden>
+      <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <div class="eyebrow" id="dialog-kicker"></div>
+        <h1 id="dialog-title"></h1>
+        <p id="dialog-description"></p>
+        <div id="options" class="options"></div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
