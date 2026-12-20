@@ -129,7 +129,7 @@ export class Game {
       id, x, y, vx: 0, vy: 0, pushX: 0, pushY: 0, rare, boss: false, minion: false,
       elite: false, health: rare ? 60 : 36, maxHealth: rare ? 60 : 36, xpValue: rare ? 5 : 2, radius: rare ? 14 : 11,
       speed: rare ? 104 : 88 + this.random() * 15,
-      sector: id * 2.3999632297, attack: 0
+      sector: id * 2.3999632297, attack: 0, shotTimer: rare ? 2.5 + this.random() : Infinity
     };
     this.enemies.push(enemy);
     return enemy;
@@ -230,7 +230,8 @@ export class Game {
     if (boss.summonTimer <= 0) { this.summonMinions(boss, 4); boss.summonTimer = 2.5; }
     if (boss.shotTimer <= 0) {
       const aim = unit(p.x - boss.x, p.y - boss.y);
-      if (aim.x || aim.y) this.hostileShots.push({ x: boss.x, y: boss.y, dx: aim.x, dy: aim.y, age: 0 });
+      if (aim.x || aim.y) this.hostileShots.push({ type: 'rocket', x: boss.x, y: boss.y,
+        dx: aim.x, dy: aim.y, age: 0, speed: 150, damage: 16, turnRate: 0.7, trail: [] });
       boss.shotTimer = 1.9;
     }
     if (distance(boss, p) < boss.radius + 13) this.hurtPlayer(12, boss);
@@ -607,12 +608,31 @@ export class Game {
         if (this.hurtPlayer(e.rare ? 5 : e.minion ? 5 : 8, e) && e.rare) p.slip = 7;
         e.attack = 0.8;
       }
+      if (e.rare) {
+        e.shotTimer -= dt;
+        if (e.shotTimer <= 0 && distance(e, p) < 900) {
+          const aim = unit(p.x - e.x, p.y - e.y);
+          this.hostileShots.push({ type: 'shot', x: e.x, y: e.y, dx: aim.x, dy: aim.y,
+            age: 0, speed: 240, damage: 10 });
+          e.shotTimer = 3.2;
+        } else if (e.shotTimer <= 0) e.shotTimer = 0.4;
+      }
     }
     this.spreadPushes();
     this.hostileShots = this.hostileShots.filter(s => {
       const old = { x: s.x, y: s.y };
-      s.x += s.dx * 240 * dt; s.y += s.dy * 240 * dt; s.age += dt;
-      if (segmentHit(old, s, p, 16)) { this.hurtPlayer(12, old, 90); return false; }
+      if (s.type === 'rocket') {
+        const desired = Math.atan2(p.y - s.y, p.x - s.x), current = Math.atan2(s.dy, s.dx);
+        const turn = Math.atan2(Math.sin(desired - current), Math.cos(desired - current));
+        const angle = current + clamp(turn, -s.turnRate * dt, s.turnRate * dt);
+        s.dx = Math.cos(angle); s.dy = Math.sin(angle);
+        s.trail.push(old);
+        if (s.trail.length > 14) s.trail.shift();
+      }
+      s.x += s.dx * (s.speed || 240) * dt; s.y += s.dy * (s.speed || 240) * dt; s.age += dt;
+      if (segmentHit(old, s, p, s.type === 'rocket' ? 14 : 12)) {
+        this.hurtPlayer(s.damage || 12, old, s.type === 'rocket' ? 125 : 90); return false;
+      }
       return s.age < 6 && insideArena(s);
     });
     if (p.health <= 0) { this.mode = 'dead'; return; }

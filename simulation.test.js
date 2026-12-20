@@ -297,12 +297,38 @@ test('five-minute boss summons minions and fires at the player', () => {
   g.update(0.02);
   assert.equal(g.enemies.filter(e => e.minion).length, 10);
   assert.equal(g.hostileShots.length, 1);
+  assert.equal(g.hostileShots[0].type, 'rocket');
+  assert.equal(g.hostileShots[0].speed, 150);
+  assert.equal(g.hostileShots[0].trail.length, 1);
   const hp = g.player.health;
   g.hostileShots = [{ x: g.player.x - 10, y: g.player.y, dx: 1, dy: 0, age: 0 }];
   g.update(0.02);
   assert.ok(g.player.health < hp);
   g.damageEnemy(boss, 10000);
   assert.equal(g.gems.at(-1).value, 50);
+});
+test('the first rare enemy fires aimed regular shots', () => {
+  const g = playing();
+  g.enemies = [];
+  const rare = g.spawn(true, 0);
+  rare.x = -200; rare.y = 0; rare.shotTimer = 0.01;
+  g.update(0.02);
+  assert.equal(g.hostileShots.length, 1);
+  assert.equal(g.hostileShots[0].type, 'shot');
+  assert.equal(g.hostileShots[0].speed, 240);
+  assert.ok(g.hostileShots[0].dx > 0.99);
+});
+test('boss rockets turn gently toward the player and leave an exhaust trail', () => {
+  const g = playing();
+  g.enemies = [];
+  g.player.x = 0; g.player.y = 100;
+  const rocket = { type: 'rocket', x: -100, y: 0, dx: 1, dy: 0, age: 0,
+    speed: 150, damage: 16, turnRate: 0.7, trail: [] };
+  g.hostileShots = [rocket];
+  g.update(0.1);
+  assert.ok(rocket.dy > 0 && rocket.dy < 0.1);
+  assert.equal(rocket.trail.length, 1);
+  assert.ok(rocket.x < -80);
 });
 test('the first defeated boss opens two distant gifts from other gods, only one can be claimed', () => {
   const g = playing(); g.setGod('Poseidon');

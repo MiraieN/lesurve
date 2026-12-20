@@ -307,6 +307,24 @@ function drawEntities() {
     }
   }
   for (const s of game.hostileShots) {
+    if (s.type === 'rocket') {
+      const trail = s.trail || [];
+      for (let i = 1; i < trail.length; i++) {
+        const fade = i / trail.length;
+        ctx.strokeStyle = `rgba(255,${Math.round(74 + 110 * fade)},${Math.round(35 * fade)},${0.12 + fade * 0.48})`;
+        ctx.lineWidth = 3 + fade * 5;
+        ctx.beginPath(); ctx.moveTo(trail[i - 1].x, trail[i - 1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke();
+      }
+      if (trail.length) {
+        const tail = trail[trail.length - 1];
+        ctx.fillStyle = '#ff8a3d99'; ctx.beginPath(); ctx.arc(tail.x, tail.y, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(Math.atan2(s.dy, s.dx));
+      ctx.fillStyle = '#ff9c49'; ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-23, -4); ctx.lineTo(-20, 0); ctx.lineTo(-23, 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f04d55'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(2, -5); ctx.lineTo(-8, -4); ctx.lineTo(-8, 4); ctx.lineTo(2, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffe6ad'; ctx.beginPath(); ctx.arc(7, 0, 2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      continue;
+    }
     ctx.strokeStyle = '#ff729a99'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(s.x - s.dx * 19, s.y - s.dy * 19); ctx.lineTo(s.x, s.y); ctx.stroke();
     polygon(s.x, s.y, 7, 4, 0, '#ff527e', '#ffd1dc');
