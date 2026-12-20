@@ -141,6 +141,9 @@ function formatTime(seconds) {
   const n = Math.max(0, Math.floor(seconds));
   return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
 }
+function formatStat(value) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
 function updateHud() {
   const p = game.player;
   setText('time', formatTime(game.time));
@@ -152,11 +155,11 @@ function updateHud() {
     const hp = bosses.reduce((sum, e) => sum + e.health, 0);
     const max = bosses.reduce((sum, e) => sum + e.maxHealth, 0);
     setText('boss-name', bosses.length === 1 ? 'Володар орди' : 'Боси · ' + bosses.length);
-    setText('boss-health', hp + ' / ' + max);
+    setText('boss-health', formatStat(hp) + ' / ' + formatStat(max));
     $('boss-fill').style.width = (hp / max * 100) + '%';
   }
   setText('level', 'Рівень ' + p.level);
-  setText('health-text', p.health + ' / ' + p.maxHealth);
+  setText('health-text', formatStat(p.health) + ' / ' + formatStat(p.maxHealth));
   setText('xp-text', p.xp + ' / ' + p.nextXp);
   setText('dash-status', p.dashCooldown > 0 ? 'Ривок · ' + p.dashCooldown.toFixed(1) + ' с' : 'Ривок готовий');
   $('health-fill').style.width = (p.health / p.maxHealth * 100) + '%';
