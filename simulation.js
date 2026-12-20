@@ -62,7 +62,7 @@ export class Game {
     this.aim = { x: 0, y: -100 };
     this.player = {
       x: 0, y: 0, vx: 0, vy: 0, facing: -Math.PI / 2,
-      health: 100, maxHealth: 100, speed: 220 / 3, damage: 18, interval: 0.5,
+      health: 120, maxHealth: 120, speed: 150, damage: 18, interval: 0.5,
       cooldown: 0, god: '', boon: 0, level: 1, xp: 0, nextXp: 5,
       slip: 0, invulnerable: 0, autoRank: 0, autoCooldown: 0,
       dashCooldown: 0, dashTime: 0, dashX: 0, dashY: 0, sidePush: 45,
@@ -176,7 +176,7 @@ export class Game {
     const p = this.player;
     if (this.mode !== 'playing' || p.dashCooldown > 0) return false;
     p.dashX = Math.cos(p.facing); p.dashY = Math.sin(p.facing);
-    p.dashTime = 0.16; p.dashCooldown = DASH_COOLDOWN;
+    p.dashTime = 0.18; p.dashCooldown = DASH_COOLDOWN;
     p.vx = p.vy = 0;
     this.effect(p.x, p.y, '#82eaff', 35);
     return true;
@@ -405,7 +405,7 @@ export class Game {
     const moving = dir.x !== 0 || dir.y !== 0;
     if (p.dashTime > 0) {
       const step = Math.min(dt, p.dashTime);
-      p.x += p.dashX * 800 * step; p.y += p.dashY * 800 * step;
+      p.x += p.dashX * 900 * step; p.y += p.dashY * 900 * step;
       this.effect(p.x, p.y, '#82eaff', 9);
     } else {
       const vel = approach(p.vx, p.vy, dir.x * p.speed, dir.y * p.speed, (moving ? 1400 : p.slip > 0 ? 220 : 850) * dt);
@@ -424,9 +424,9 @@ export class Game {
       this.spawnBoss();
       this.nextBoss += 300;
     }
-    if (this.spawnTimer >= 1.6) {
-      this.spawnTimer -= 1.6;
-      const count = this.rareOnly ? 2 : Math.min(5, 3 + Math.floor(this.time / 90));
+    if (this.spawnTimer >= 1.9) {
+      this.spawnTimer -= 1.9;
+      const count = this.rareOnly ? 2 : Math.min(4, 2 + Math.floor(this.time / 120));
       const angle = this.random() * TAU;
       for (let i = 0; i < count && this.enemies.length < 70; i++) {
         const rare = this.random() < this.rareChance();
