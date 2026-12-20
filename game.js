@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 const keys = new Set();
 let width = 0, height = 0, pixelRatio = 1, zoom = 1;
 let camera = { x: 0, y: 0 }, pointer = null, last = 0, accumulator = 0;
+let renderPrevious = new Map();
 let fireHeld = false, hasAimed = false;
 let shownDialog = '', previousMode = game.mode;
 let audioContext = null;
@@ -387,6 +388,23 @@ function render() {
     circle(x, y, 1.5, '#fff');
   }
 }
+function rememberRenderPositions() {
+  renderPrevious = new Map();
+  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems])
+    renderPrevious.set(object, { x: object.x, y: object.y });
+}
+function renderSmooth(alpha) {
+  const changed = [];
+  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems]) {
+    const previous = renderPrevious.get(object);
+    if (!previous) continue;
+    changed.push([object, object.x, object.y]);
+    object.x = previous.x + (object.x - previous.x) * alpha;
+    object.y = previous.y + (object.y - previous.y) * alpha;
+  }
+  render();
+  for (const [object, x, y] of changed) { object.x = x; object.y = y; }
+}
 function frame(now) {
   const dt = last ? Math.min((now - last) / 1000, 0.05) : 0; last = now;
   if (game.mode === 'intro' || game.mode === 'playing') {
@@ -396,6 +414,7 @@ function frame(now) {
       if (a) game.aimAt(a.x, a.y);
       game.setView({ left: camera.x - width / zoom / 2, right: camera.x + width / zoom / 2,
         top: camera.y - height / zoom / 2, bottom: camera.y + height / zoom / 2 });
+      rememberRenderPositions();
       game.update(STEP, movement(), fireHeld || hasAimed); accumulator -= STEP;
       if (!['intro', 'playing'].includes(game.mode)) { accumulator = 0; keys.clear(); fireHeld = false; break; }
     }
@@ -404,6 +423,7 @@ function frame(now) {
     keys.clear();
     if (game.mode !== 'playing') fireHeld = false;
     previousMode = game.mode;
+    renderPrevious.clear();
   }
   const follow = 1 - Math.exp(-7 * dt);
   camera.x += (game.player.x - camera.x) * follow;
@@ -411,7 +431,7 @@ function frame(now) {
   const visibleWidth = width / zoom, visibleHeight = height / zoom;
   game.setView({ left: camera.x - visibleWidth / 2, right: camera.x + visibleWidth / 2,
     top: camera.y - visibleHeight / 2, bottom: camera.y + visibleHeight / 2 });
-  render(); updateHud(); syncDialog();
+  renderSmooth(accumulator / STEP); updateHud(); syncDialog();
   for (const name of game.soundEvents.splice(0)) playSound(name);
   requestAnimationFrame(frame);
 }

@@ -696,8 +696,13 @@ export class Game {
       if (d < 23) { this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false; }
       if (d < p.pickupRadius) {
         const toward = unit(p.x - g.x, p.y - g.y);
-        const step = Math.min(d - 22, 420 * dt);
+        const step = Math.min(d, 420 * dt);
         g.x += toward.x * step; g.y += toward.y * step;
+        // Snap through the pickup radius so a moving player cannot keep a gem
+        // hovering just outside the collision check on every simulation tick.
+        if (distance(g, p) < 23) {
+          this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false;
+        }
       }
       return true;
     });

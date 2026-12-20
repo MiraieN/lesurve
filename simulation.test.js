@@ -146,6 +146,14 @@ test('XP magnet pulls gems into pickup range and capture speed shortens circle t
   assert.equal(g.mode, 'choice');
   assert.equal(g.choice.type, 'capture');
 });
+test('a gem pulled by the magnet is collected while the player keeps moving', () => {
+  const g = playing();
+  g.enemies = [];
+  g.gems = [{ x: 60, y: 0, value: 2, phase: 0 }];
+  advance(g, 0.8, { x: 1, y: 0 });
+  assert.equal(g.gems.length, 0);
+  assert.equal(g.player.xp, 2);
+});
 test('damage upgrades apply the rolled value and record the selected quality', () => {
   const g = playing();
   g.mode = 'choice';
