@@ -11,6 +11,13 @@ let renderPrevious = new Map();
 let fireHeld = false, hasAimed = false;
 let shownDialog = '', previousMode = game.mode;
 let audioContext = null;
+let masterGain = null;
+let soundVolume = 0.65;
+try {
+  const stored = localStorage.getItem('2survival-sound-volume');
+  const storedVolume = Number(stored);
+  if (stored !== null && Number.isFinite(storedVolume) && storedVolume >= 0 && storedVolume <= 1) soundVolume = storedVolume;
+} catch {}
 const soundTimes = new Map();
 const STEP = 1 / 60;
 const TAU = Math.PI * 2;
@@ -18,7 +25,12 @@ const TAU = Math.PI * 2;
 function primeAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
-  if (!audioContext) audioContext = new Audio();
+  if (!audioContext) {
+    audioContext = new Audio();
+    masterGain = audioContext.createGain();
+    masterGain.gain.value = soundVolume;
+    masterGain.connect(audioContext.destination);
+  }
   if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
 }
 function pianoNote(frequency, start, duration, volume = 0.035) {
@@ -29,7 +41,7 @@ function pianoNote(frequency, start, duration, volume = 0.035) {
     envelope.gain.setValueAtTime(0.0001, start);
     envelope.gain.exponentialRampToValueAtTime(volume * strength, start + 0.008);
     envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    oscillator.connect(envelope); envelope.connect(audioContext.destination);
+    oscillator.connect(envelope); envelope.connect(masterGain || audioContext.destination);
     oscillator.start(start); oscillator.stop(start + duration + 0.02);
   }
 }
@@ -57,6 +69,16 @@ function playSound(name) {
   for (const [frequency, offset, duration, volume] of patterns[name] || [])
     pianoNote(frequency, now + offset, duration, volume);
 }
+const volumeSlider = $('sound-volume');
+const volumeLabel = $('sound-volume-value');
+volumeSlider.value = String(Math.round(soundVolume * 100));
+volumeLabel.value = volumeSlider.value + '%';
+volumeSlider.addEventListener('input', () => {
+  soundVolume = Number(volumeSlider.value) / 100;
+  volumeLabel.value = volumeSlider.value + '%';
+  if (masterGain && audioContext) masterGain.gain.setTargetAtTime(soundVolume, audioContext.currentTime, 0.025);
+  try { localStorage.setItem('2survival-sound-volume', String(soundVolume)); } catch {}
+});
 document.addEventListener('pointerdown', primeAudio, true);
 document.addEventListener('keydown', primeAudio, true);
 
@@ -193,8 +215,12 @@ function syncDialog() {
   let choices;
   if (game.mode === 'choice') {
     const capture = game.choice.type === 'capture', duet = game.choice.type === 'duet';
-    $('dialog-kicker').textContent = capture ? 'Божественне коло' : duet ? 'Два боги · одна сила' : 'Новий рівень';
-    $('dialog-title').textContent = capture ? 'Обери благодать' : duet ? 'Обери дар' : 'Рівень ' + game.choice.level;
+    const hasDivineChoice = game.choice.options.some(option => option.divine);
+    const ordinaryCircle = (capture || duet) && !hasDivineChoice;
+    $('dialog-kicker').textContent = capture && hasDivineChoice ? 'Божественне коло'
+      : duet && hasDivineChoice ? 'Два боги · одна сила' : ordinaryCircle ? 'Коло захоплено' : 'Новий рівень';
+    $('dialog-title').textContent = capture && hasDivineChoice ? 'Обери благодать'
+      : duet && hasDivineChoice ? 'Обери дар' : ordinaryCircle ? 'Обери покращення' : 'Рівень ' + game.choice.level;
     $('dialog-description').textContent = 'Час зупинено. Обери одне покращення.';
     choices = game.choice.options.map((o, i) => ({ ...o, title: (i + 1) + '. ' + o.title, action: () => game.choose(o.id) }));
   } else if (game.mode === 'dead') {

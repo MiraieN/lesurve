@@ -53,6 +53,22 @@ button { font: inherit; cursor: pointer; }
 }
 #pause { pointer-events: auto; padding: 9px 13px; font-size: 13px; }
 #pause:hover, .option:hover { border-color: #8ce9bd; color: #fff; }
+.audio-settings { position: relative; pointer-events: auto; }
+.audio-settings summary {
+  list-style: none; cursor: pointer; padding: 8px 13px; border: 1px solid #52726b66;
+  border-radius: 10px; background: #13242bea; color: #c8dfd5; font-size: 13px;
+}
+.audio-settings summary::-webkit-details-marker { display: none; }
+.audio-settings summary:hover, .audio-settings[open] summary { border-color: #8ce9bd; color: #fff; }
+.volume-panel {
+  position: absolute; z-index: 5; top: calc(100% + 7px); right: 0; width: 190px;
+  padding: 11px 13px; border: 1px solid #52726b; border-radius: 10px;
+  background: #13242bf5; box-shadow: 0 8px 24px #07121688; color: #d9eae4;
+}
+.volume-panel label { display: flex; justify-content: space-between; font-size: 12px; }
+.volume-panel output { color: #9de9c9; font-variant-numeric: tabular-nums; }
+.volume-panel input { display: block; width: 100%; margin: 10px 0 2px; accent-color: #83eac6; cursor: pointer; }
+.audio-settings summary:focus-visible, .volume-panel input:focus-visible { outline: 2px solid #8ce9bd; outline-offset: 2px; }
 .boons { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .boons span { padding: 7px 10px; font-size: 12px; }
 .dash-status {

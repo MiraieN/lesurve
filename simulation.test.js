@@ -220,6 +220,13 @@ test('refusing a blessing boosts later upgrades and schedules that god’s arena
   assert.equal(g.hostileShots.at(-1).type, 'divine');
   assert.equal(g.hostileShots.at(-1).god, 'Zeus');
   assert.equal(g.hostileShots.at(-1).damage, 36);
+  g.openChoice('capture', 0, { god: 'Artemis' });
+  assert.equal(g.choice.options.length, 3);
+  assert.ok(g.choice.options.every(option => !option.divine && !option.id.startsWith('refuseBlessing:')));
+  g.openChoice('level', 5);
+  assert.ok(g.choice.options.every(option => !option.divine && !/^(unlock:|zeus|artemis|poseidon)/.test(option.id)));
+  g.openChoice('duet', 0, { god: 'Poseidon' });
+  assert.ok(g.choice.options.every(option => !option.divine && !option.id.startsWith('duet:')));
 });
 test('small and large hordes arrive at one and two minutes', () => {
   const g = playing();

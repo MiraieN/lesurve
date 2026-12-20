@@ -28,6 +28,13 @@
       </section>
       <div class="right">
         <button id="pause" type="button" aria-label="Пауза">Ⅱ <span>Пауза</span></button>
+        <details id="audio-settings" class="audio-settings">
+          <summary aria-label="Налаштування гучності" title="Гучність">♫ <span>Звук</span></summary>
+          <div class="volume-panel">
+            <label for="sound-volume">Гучність <output id="sound-volume-value">65%</output></label>
+            <input id="sound-volume" type="range" min="0" max="100" step="1" value="65">
+          </div>
+        </details>
         <div id="boons" class="boons"></div>
       </div>
       <div id="dash-status" class="dash-status" aria-label="Перезарядка ривка">

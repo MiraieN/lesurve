@@ -67,7 +67,7 @@ export class Game {
       x: 0, y: 0, vx: 0, vy: 0, facing: -Math.PI / 2,
       health: 120, maxHealth: 120, speed: 150, damage: 18, interval: 0.5,
       cooldown: 0, god: '', boon: 0, level: 1, xp: 0, nextXp: 5,
-      duet: '', pickupRadius: 70, captureRate: 1, upgradeBoost: 1, cursedBlessings: [],
+      duet: '', pickupRadius: 70, captureRate: 1, upgradeBoost: 1, refusedBlessing: false, cursedBlessings: [],
       regen: 0,
       upgradeHistory: {},
       slip: 0, invulnerable: 0, autoRank: 0, autoCooldown: 0,
@@ -401,13 +401,13 @@ export class Game {
     else pool.push({ id: 'sidePush', title: 'Сила вартового', baseDetail: 'Посилити відкидання бічного пострілу' });
     const p = this.player;
     let divine = null;
-    if (type === 'capture' && zone) {
+    if (type === 'capture' && zone && !p.refusedBlessing) {
       divine = { id: 'god', title: zone.god, detail: 'Відкрити божественний постріл', divine: true };
-    } else if (type === 'duet' && zone) {
+    } else if (type === 'duet' && zone && !p.refusedBlessing) {
       divine = p.god
         ? { id: 'duet:' + zone.god, title: p.god + ' + ' + zone.god, detail: this.duetDescription(p.god, zone.god), divine: true }
         : { id: 'unlock:' + zone.god, title: zone.god, detail: 'Відкрити божественну силу', divine: true };
-    } else if (type === 'level') {
+    } else if (type === 'level' && !p.refusedBlessing) {
       if (!p.god) {
         const unlocked = GODS.filter(god => level % GOD_LEVELS[god] === 0);
         if (unlocked.length) {
@@ -441,7 +441,7 @@ export class Game {
       const index = Math.floor(this.random() * choices.length);
       options.push(this.rollUpgrade(choices.splice(index, 1)[0]));
     }
-    if (type === 'capture' && zone)
+    if (type === 'capture' && zone && !p.refusedBlessing)
       options.push({ id: 'refuseBlessing:' + zone.god, title: 'Відмовитись від благословення',
         detail: '+30% до всіх наступних покращень · небезпечні снаряди бога' });
     this.choice = { type, level, zone, options };
@@ -469,6 +469,7 @@ export class Game {
     if (id.startsWith('refuseBlessing:')) {
       const god = id.slice('refuseBlessing:'.length);
       p.upgradeBoost = 1.3;
+      p.refusedBlessing = true;
       p.cursedBlessings.push({ god, nextAt: this.time + 12 });
       this.notify('Відмова від ' + god + ': підсилення зросли, але снаряди бога наближаються!');
     }
