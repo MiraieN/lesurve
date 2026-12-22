@@ -1,8 +1,8 @@
 const TAU = Math.PI * 2;
 export const ARENA = { x: 1650, y: 950 };
-export const GODS = ['Zeus', 'Artemis', 'Poseidon'];
-export const GOD_COLORS = { Zeus: '#ffd45c', Artemis: '#75ed9e', Poseidon: '#51caff' };
-export const GOD_LEVELS = { Zeus: 5, Artemis: 2, Poseidon: 3 };
+export const GODS = ['Zeus', 'Artemis', 'Poseidon', 'Heracles'];
+export const GOD_COLORS = { Zeus: '#ffd45c', Artemis: '#75ed9e', Poseidon: '#51caff', Heracles: '#f0a354' };
+export const GOD_LEVELS = { Zeus: 5, Artemis: 2, Poseidon: 3, Heracles: 2 };
 export const DASH_COOLDOWN = 3;
 export function xpRequired(level) {
   const n = Math.max(0, level - 1);
@@ -55,6 +55,7 @@ export class Game {
     this.events = [];
     this.nextChainId = 0;
     this.gems = [];
+    this.items = [];
     this.effects = [];
     this.notice = '';
     this.noticeTime = 0;
@@ -74,9 +75,11 @@ export class Game {
       dashCooldown: 0, dashCooldownBase: DASH_COOLDOWN, dashTime: 0, dashX: 0, dashY: 0, sidePush: 45,
       zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3, artemisBounce: false, charge: 0,
       divineDamageMultiplier: 1,
-      poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2
+      poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2,
+      item: null, jump: null, jumpHeight: 0, sniperCharge: null,
+      vampirism: 0, heraclesDash: false
     };
-    this.zone = { x: 0, y: -145, god: GODS[Math.floor(this.random() * 3)], progress: 0, captured: false };
+    this.zone = { x: 0, y: -145, god: GODS[Math.floor(this.random() * GODS.length)], progress: 0, captured: false };
     this.zone.kind = 'blessing';
     this.zones = [this.zone];
   }
@@ -98,7 +101,8 @@ export class Game {
       captureRate: [[15, 'чутка'], [25, 'норм так'], [35, 'немало']],
       regen: [[0.5, 'чутка'], [0.75, 'норм так'], [1, 'немало']],
       sidePush: [[15, 'чутка'], [30, 'норм так'], [45, 'немало']],
-      dashCooldown: [[0.2, 'чутка'], [0.3, 'норм так'], [0.4, 'немало']]
+      dashCooldown: [[0.2, 'чутка'], [0.3, 'норм так'], [0.4, 'немало']],
+      heraclesVampirism: [[0.3, 'чутка'], [0.6, 'норм так'], [1, 'немало']]
     }[option.id];
     if (!variants) return option;
     const history = this.player.upgradeHistory[option.id] || [0, 0, 0];
@@ -193,6 +197,112 @@ export class Game {
     this.hostileShots.push({ type: 'divine', god, x: origin.x, y: origin.y, dx: aim.x, dy: aim.y,
       age: 0, speed: 380, damage: 36, radius: 25 });
   }
+  spawnMinuteItem(minute) {
+    const chance = [0.3, 0.5, 0.7, 1][minute - 1] || 0;
+    if (minute > 4 || this.time >= this.nextBoss || this.random() >= chance) return false;
+    const types = ['jump', 'sniper', 'food'];
+    const type = types[Math.floor(this.random() * types.length)];
+    const angle = this.random() * TAU, radius = 300 + this.random() * 280;
+    const item = { type, x: this.player.x + Math.cos(angle) * radius,
+      y: this.player.y + Math.sin(angle) * radius, progress: 0, notifyCooldown: 0, phase: this.random() * TAU };
+    constrain(item, 40);
+    this.items.push(item);
+    this.notify('З’явився предмет: ' + this.itemName(type));
+    this.sound('gift');
+    return true;
+  }
+  itemName(type) {
+    return ({ jump: 'Стрибок у натовп', sniper: 'Снайперський постріл', food: 'Їжа' })[type] || 'Предмет';
+  }
+  useItem() {
+    const p = this.player, item = p.item;
+    if (this.mode !== 'playing' || !item || p.jump || p.sniperCharge) return false;
+    if (item.type === 'jump') {
+      const target = { x: p.x + Math.cos(p.facing) * 380, y: p.y + Math.sin(p.facing) * 380 };
+      constrain(target, 40);
+      p.jump = { startX: p.x, startY: p.y, targetX: target.x, targetY: target.y, elapsed: 0, duration: 1.25, height: 260 };
+      p.item = null;
+      p.vx = p.vy = 0;
+      this.notify('Стрибок! Напрямок приземлення зафіксовано.');
+      this.sound('dash');
+      return true;
+    }
+    if (item.type === 'sniper') {
+      p.sniperCharge = { elapsed: 0, duration: 5 };
+      p.vx = p.vy = 0;
+      this.notify('Заряд снайперського пострілу: стій 5 секунд.');
+      this.sound('divine');
+      return true;
+    }
+    if (item.type === 'food') {
+      const healed = Math.min(p.maxHealth - p.health, p.maxHealth * item.healPercent);
+      p.health += healed; p.item = null;
+      this.notify('Їжа відновила ' + Math.round(healed) + ' здоров’я.');
+      this.sound('pickup');
+      return true;
+    }
+    return false;
+  }
+  healFromDamage(amount) {
+    if (this.player.vampirism > 0 && amount > 0)
+      this.player.health = Math.min(this.player.maxHealth, this.player.health + amount * this.player.vampirism / 100);
+  }
+  impactSlam(x, y, radius, damage, source = 'item') {
+    const p = this.player, targets = this.enemies.filter(e => !e.dead && distance(e, { x, y }) <= radius)
+      .sort((a, b) => distance(a, { x, y }) - distance(b, { x, y }));
+    const color = GOD_COLORS[p.god] || '#ffbd6b';
+    this.effects.push({ x, y, color, radius, age: 0, duration: 0.55 });
+    this.sound('impact');
+    const chain = { id: this.nextChainId++, strength: source === 'dash' ? 210 : 420,
+      remaining: p.poseidonTransfers, damage: p.damage, electric: p.duet === 'Zeus', visited: new Set() };
+    for (const enemy of targets) {
+      const finalDamage = damage * ((p.god === 'Zeus' || p.god === 'Poseidon') ? p.divineDamageMultiplier : 1);
+      const dealt = Math.min(enemy.health, finalDamage);
+      this.damageEnemy(enemy, finalDamage);
+      this.healFromDamage(dealt);
+      const away = unit(enemy.x - x, enemy.y - y);
+      if (p.god === 'Poseidon') this.pushEnemy(enemy, away, chain.strength, chain, 0);
+      if (p.god === 'Zeus') {
+        this.effects.push({ x, y, endX: enemy.x, endY: enemy.y, color: '#ffe27a', age: 0, duration: 0.25 });
+        if (p.zeusBolts) this.events.push({ type: 'bolt', due: this.time + 0.3, x: enemy.x, y: enemy.y,
+          damage: Math.max(1, Math.round(p.damage * 0.7)) });
+      }
+    }
+    return targets.length;
+  }
+  updateItems(dt) {
+    const p = this.player;
+    this.items = this.items.filter(item => {
+      item.notifyCooldown = Math.max(0, item.notifyCooldown - dt);
+      const d = distance(item, p);
+      if (p.item) {
+        if (d < 48 && item.notifyCooldown <= 0) {
+          this.notify('У тебе вже є предмет: ' + this.itemName(p.item.type));
+          item.notifyCooldown = 2.5;
+        }
+        return true;
+      }
+      if (item.type === 'jump') {
+        if (d < 66 && Math.hypot(p.vx, p.vy) < 12 && !p.jump && !p.sniperCharge)
+          item.progress = Math.min(1.5, item.progress + dt);
+        else item.progress = Math.max(0, item.progress - dt * 1.5);
+        if (item.progress >= 1.5) {
+          p.item = { type: item.type };
+          this.notify('Предмет отримано: ' + this.itemName(item.type) + ' · Space');
+          this.sound('capture');
+          return false;
+        }
+        return true;
+      }
+      if (d < 36 && !p.jump && !p.sniperCharge) {
+        p.item = item.type === 'food' ? { type: 'food', healPercent: 0.2 + this.random() * 0.3 } : { type: item.type };
+        this.notify('Предмет отримано: ' + this.itemName(item.type) + ' · Space');
+        this.sound('pickup');
+        return false;
+      }
+      return true;
+    });
+  }
   summonMinions(boss, count) {
     this.makeRoom(count);
     const angle = this.random() * TAU;
@@ -206,7 +316,7 @@ export class Game {
   }
   hurtPlayer(amount, source, knockback = 150) {
     const p = this.player;
-    if (p.invulnerable > 0 || p.dashTime > 0 || p.health <= 0) return false;
+    if (p.invulnerable > 0 || p.dashTime > 0 || p.jump || p.health <= 0) return false;
     p.health = Math.max(0, p.health - amount);
     this.sound('hurt');
     p.invulnerable = 0.6;
@@ -216,9 +326,10 @@ export class Game {
   }
   dash() {
     const p = this.player;
-    if (this.mode !== 'playing' || p.dashCooldown > 0) return false;
+    if (this.mode !== 'playing' || p.dashCooldown > 0 || p.jump || p.sniperCharge) return false;
     p.dashX = Math.cos(p.facing); p.dashY = Math.sin(p.facing);
     p.dashTime = 0.18; p.dashCooldown = p.dashCooldownBase;
+    p.dashSlam = p.heraclesDash;
     p.vx = p.vy = 0;
     this.sound('dash');
     this.effect(p.x, p.y, '#82eaff', 35);
@@ -250,21 +361,23 @@ export class Game {
     if (this.mode !== 'playing' || p.cooldown > 0) return false;
     this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) });
     this.sound('shoot');
-    p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : 1);
+    p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1);
     p.charge = 0;
     return true;
   }
-  makeShot(direction, auto = false, x = this.player.x, y = this.player.y, damage = this.player.damage, canSplit = true, targetId = null) {
+  makeShot(direction, auto = false, x = this.player.x, y = this.player.y, damage = this.player.damage, canSplit = true, targetId = null, special = {}) {
     const p = this.player;
     const kind = auto ? 'side' : p.god;
     if (kind === 'Zeus') { this.castLightning(direction, x, y, Math.max(1, Math.round(damage / 2))); return; }
     if (kind === 'Artemis') damage *= 3 * p.divineDamageMultiplier;
     else if (kind === 'Poseidon') damage *= p.divineDamageMultiplier;
+    else if (kind === 'Heracles') damage *= 2 * p.divineDamageMultiplier;
     this.shots.push({
       x, y, dx: direction.x, dy: direction.y, kind, damage, auto, canSplit,
       speed: kind === 'side' ? 600 : kind === 'Poseidon' ? p.poseidonSpeed : kind === 'Artemis' ? p.artemisSpeed : 520,
-      radius: kind === 'Poseidon' ? 17 * p.poseidonSize : kind === 'Artemis' ? 10 : 5,
-      age: 0, hit: new Set(), bounced: false, targetId
+      radius: special.radius ?? (kind === 'Poseidon' ? 17 * p.poseidonSize : kind === 'Artemis' ? 10 : kind === 'Heracles' ? 12 : 5),
+      range: special.range ?? (kind === 'Heracles' ? 115 : Infinity), travel: 0,
+      pierce: special.pierce || false, age: 0, hit: new Set(), bounced: false, targetId
     });
   }
   castLightning(direction, x, y, damage) {
@@ -331,7 +444,9 @@ export class Game {
   hitShot(s, e) {
     s.hit.add(e.id);
     this.sound('hit');
+    const dealt = Math.min(e.health, s.damage);
     this.damageEnemy(e, s.damage);
+    this.healFromDamage(dealt);
     const color = GOD_COLORS[s.kind] || '#b8fff0';
     this.effect(e.x, e.y, color, 15);
     if (s.kind === 'Artemis') {
@@ -341,6 +456,13 @@ export class Game {
       }
       if (this.player.duet === 'Zeus') this.duetLightning(e, Math.max(1, Math.round(s.damage / 6)));
       return false;
+    }
+    if (s.kind === 'Heracles') {
+      if (this.player.duet === 'Zeus') this.duetLightning(e, Math.max(1, Math.round(s.damage / 6)));
+      if (this.player.duet === 'Poseidon') {
+        const chain = { id: this.nextChainId++, strength: 120, remaining: 1, visited: new Set([e.id]) };
+        this.pushEnemy(e, unit(s.dx, s.dy), chain.strength, chain, 0);
+      }
     }
     if (s.kind === 'side') {
       const d = unit(s.dx, s.dy);
@@ -425,13 +547,18 @@ export class Game {
           divine = rare
             ? { id: 'artemisBounce', title: 'Відлуння Артеміди', detail: 'Один рикошет від межі арени · рідкісне', divine: true, rare: true }
             : { id: 'artemisSpeed', title: 'Швидкість Артеміди', detail: '+20% до швидкості снаряда', divine: true };
-        } else {
+        } else if (p.god === 'Poseidon') {
           const upgrades = [
             { id: 'poseidonSize', title: 'Приплив', detail: '+25% до розміру хвилі', divine: true },
             { id: 'poseidonSlow', title: 'Глибина', detail: 'На 15% повільніша хвиля', divine: true },
             { id: 'poseidonPush', title: 'Течія', detail: '+1 до кількості переданих відкидань', divine: true }
           ];
           divine = upgrades[Math.floor(this.random() * upgrades.length)];
+        } else {
+          const rare = !p.heraclesDash && this.random() < 0.1;
+          divine = rare
+            ? { id: 'heraclesDash', title: 'Лють Геракла', detail: 'Ривок завершується ударом по площі · рідкісне', divine: true, rare: true }
+            : this.rollUpgrade({ id: 'heraclesVampirism', title: 'Вампіризм Геракла', baseDetail: 'Зцілення від завданої шкоди' });
         }
       }
     }
@@ -466,6 +593,7 @@ export class Game {
     if (id === 'captureRate') p.captureRate *= 1 + (amount || 25) / 100;
     if (id === 'regen') p.regen += amount || 0.75;
     if (id === 'dashCooldown') p.dashCooldownBase = Math.max(1.2, p.dashCooldownBase - (amount || 0.3));
+    if (id === 'heraclesVampirism') p.vampirism += amount || 0.6;
     if (id.startsWith('refuseBlessing:')) {
       const god = id.slice('refuseBlessing:'.length);
       p.upgradeBoost = 1.3;
@@ -485,6 +613,7 @@ export class Game {
     if (id === 'poseidonSize') { p.poseidonSize *= 1 + 0.25 * p.upgradeBoost; p.boon++; }
     if (id === 'poseidonSlow') { p.poseidonSpeed = Math.max(80, p.poseidonSpeed * (1 - 0.15 * p.upgradeBoost)); p.boon++; }
     if (id === 'poseidonPush') { p.poseidonTransfers++; p.boon++; }
+    if (id === 'heraclesDash') { p.heraclesDash = true; p.boon++; }
     if (this.choice.type === 'duet') {
       this.postBossGiftUsed = true;
       for (const gift of this.zones) if (gift.kind === 'duet') gift.inactive = true;
@@ -498,7 +627,8 @@ export class Game {
     const p = this.player;
     if (p.god === god) return;
     Object.assign(p, { god, boon: 1, zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3,
-      artemisBounce: false, poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2 });
+      artemisBounce: false, poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2,
+      vampirism: 0, heraclesDash: false });
   }
   setDuet(god) {
     if (!god || god === this.player.god || this.player.duet) return;
@@ -508,6 +638,9 @@ export class Game {
   }
   duetDescription(primary, secondary) {
     const pair = [primary, secondary].sort().join('+');
+    if (primary === 'Heracles') return secondary === 'Zeus'
+      ? 'Удари Геракла розряджають блискавку на ⅙ шкоди'
+      : secondary === 'Poseidon' ? 'Удари Геракла відкидають ворогів хвилею' : 'Удари Геракла підсилені божественною силою';
     if (pair === 'Poseidon+Zeus') return primary === 'Poseidon'
       ? 'Дотики відкинутих ворогів вражає блискавка на ⅙ шкоди' : 'Блискавки Зевса відкидають цілі хвилею';
     if (pair === 'Artemis+Zeus') return primary === 'Artemis'
@@ -559,7 +692,7 @@ export class Game {
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.charge = p.god === 'Artemis' ? Math.max(0, 1 - p.cooldown / (p.interval * 3)) : 0;
     p.dashCooldown = Math.max(0, p.dashCooldown - dt);
-    if (fireHeld) this.fire();
+    if (fireHeld && !p.jump && !p.sniperCharge) this.fire();
     p.slip = Math.max(0, p.slip - dt);
     p.invulnerable = Math.max(0, p.invulnerable - dt);
     if (p.regen > 0 && p.health > 0) p.health = Math.min(p.maxHealth, p.health + p.regen * dt);
@@ -571,7 +704,32 @@ export class Game {
     }
     const dir = unit(input.x, input.y);
     const moving = dir.x !== 0 || dir.y !== 0;
-    if (p.dashTime > 0) {
+    if (p.jump) {
+      const jump = p.jump;
+      jump.elapsed = Math.min(jump.duration, jump.elapsed + dt);
+      const t = jump.elapsed / jump.duration;
+      p.x = jump.startX + (jump.targetX - jump.startX) * t;
+      p.y = jump.startY + (jump.targetY - jump.startY) * t;
+      p.jumpHeight = Math.sin(Math.PI * t) * jump.height;
+      p.vx = p.vy = 0;
+      if (t >= 1) {
+        p.jump = null; p.jumpHeight = 0; p.invulnerable = Math.max(p.invulnerable, 0.12);
+        this.impactSlam(p.x, p.y, 170, p.damage * 5 * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 2 : 1));
+      }
+    } else if (p.sniperCharge) {
+      p.vx = p.vy = 0;
+      p.sniperCharge.elapsed += dt;
+      if (p.sniperCharge.elapsed + 1e-9 >= p.sniperCharge.duration) {
+        const radius = p.god === 'Artemis' ? 30 : p.god === 'Poseidon' ? p.poseidonSize * 51 : p.god === 'Heracles' ? 36 : 15;
+        this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) }, false, p.x, p.y,
+          p.damage * 10, true, null, { radius, pierce: true, range: Infinity });
+        p.item = null; p.sniperCharge = null;
+        p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1);
+        p.charge = 0;
+        this.sound('shoot');
+        this.notify('Снайперський постріл!');
+      }
+    } else if (p.dashTime > 0) {
       const step = Math.min(dt, p.dashTime);
       p.x += p.dashX * 900 * step; p.y += p.dashY * 900 * step;
       this.effect(p.x, p.y, '#82eaff', 9);
@@ -586,6 +744,7 @@ export class Game {
     this.rareTimer += dt;
     while (this.time >= this.nextHorde) {
       this.spawnHorde(this.nextHorde % 120 === 0);
+      this.spawnMinuteItem(Math.floor(this.nextHorde / 60));
       this.nextHorde += 60;
     }
     while (this.time >= this.nextBoss) {
@@ -670,6 +829,11 @@ export class Game {
     });
     if (p.health <= 0) { this.mode = 'dead'; return; }
     p.dashTime = Math.max(0, p.dashTime - dt);
+    if (p.dashTime === 0 && p.dashSlam) {
+      p.dashSlam = false;
+      p.invulnerable = Math.max(p.invulnerable, 0.12);
+      this.impactSlam(p.x, p.y, 95, p.damage * 5 * (p.god === 'Heracles' ? 2 : 1), 'dash');
+    }
     if (p.autoRank) {
       p.autoCooldown -= dt;
       if (p.autoCooldown <= 0) {
@@ -694,7 +858,8 @@ export class Game {
         }
       }
       const old = { x: s.x, y: s.y };
-      s.x += s.dx * s.speed * dt; s.y += s.dy * s.speed * dt; s.age += dt;
+      s.x += s.dx * s.speed * dt; s.y += s.dy * s.speed * dt; s.age += dt; s.travel += s.speed * dt;
+      if (s.travel >= s.range) s.dead = true;
       if (s.kind === 'Poseidon') {
         s.speed *= Math.exp(-1.8 * dt);
         if (s.speed < 45 || s.age > 1.2) s.dead = true;
@@ -717,13 +882,14 @@ export class Game {
       }
       for (const e of this.enemies) {
         if (!e.dead && !s.hit.has(e.id) && segmentHit(old, s, e, e.radius + s.radius)) {
-          if (this.hitShot(s, e)) { s.dead = true; break; }
+          if (this.hitShot(s, e) && !s.pierce) { s.dead = true; break; }
         }
       }
       if (s.x < v.left - 12 || s.x > v.right + 12 || s.y < v.top - 12 || s.y > v.bottom + 12 || s.age > 8) s.dead = true;
     }
     this.shots = this.shots.filter(s => !s.dead);
     this.enemies = this.enemies.filter(e => !e.dead);
+    this.updateItems(dt);
     this.gems = this.gems.filter(g => {
       const d = distance(g, p);
       if (d < 23) { this.gainXp(g.value); this.effect(g.x, g.y, '#8df5e7', 12); this.sound('pickup'); return false; }

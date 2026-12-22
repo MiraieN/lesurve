@@ -57,6 +57,7 @@ function playSound(name) {
     enemy: [[523, 0, 0.09, 0.026], [392, 0.055, 0.12, 0.02]],
     pickup: [[988, 0, 0.1, 0.022]],
     dash: [[294, 0, 0.1, 0.025], [587, 0.07, 0.13, 0.02]],
+    impact: [[110, 0, 0.24, 0.055], [164.81, 0.035, 0.22, 0.045], [329.63, 0.08, 0.16, 0.035]],
     hurt: [[196, 0, 0.16, 0.045], [130.81, 0.045, 0.2, 0.04], [261.63, 0.025, 0.09, 0.022]],
     capture: [[440, 0, 0.2, 0.035], [554, 0.1, 0.23, 0.03], [659, 0.2, 0.28, 0.03]],
     choose: [[659, 0, 0.12, 0.028], [784, 0.07, 0.17, 0.025]],
@@ -127,7 +128,11 @@ function togglePause() {
 }
 $('pause').addEventListener('click', togglePause);
 window.addEventListener('keydown', event => {
-  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Space'].includes(event.code)) {
+  const isControl = event.target instanceof Element && event.target.closest('button, input, summary, select, textarea');
+  if (event.code === 'Space' && !event.repeat && !isControl && game.mode === 'playing') {
+    event.preventDefault(); game.useItem(); return;
+  }
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'].includes(event.code)) {
     if (game.mode === 'playing' || game.mode === 'intro') event.preventDefault();
     keys.add(event.code);
   }
@@ -193,6 +198,10 @@ function updateHud() {
   const boonText = [p.god && p.god + ' · ' + p.boon, p.duet && 'Дует ' + p.god + ' + ' + p.duet,
     p.pickupRadius > 70 && 'Магніт XP · ' + Math.round((p.pickupRadius / 70 - 1) * 100) + '%',
     p.captureRate > 1 && 'Захоплення · ' + Math.round((p.captureRate - 1) * 100) + '%',
+    p.item && 'Предмет · ' + game.itemName(p.item.type) + ' · Space',
+    p.sniperCharge && 'Заряд · ' + Math.min(5, p.sniperCharge.elapsed).toFixed(1) + ' / 5 с',
+    p.vampirism > 0 && 'Вампіризм · ' + p.vampirism.toFixed(1) + '%',
+    p.heraclesDash && 'Ривок-удар',
     p.regen > 0 && 'Регенерація · ' + p.regen.toFixed(1).replace('.', ',') + '/с',
     p.autoRank && 'Бічний вартовий', p.slip > 0 && 'Ковзання · ' + Math.ceil(p.slip) + ' с'].filter(Boolean);
   const signature = boonText.join('|');
@@ -319,6 +328,23 @@ function drawZone(z) {
   ctx.fillText(z.progress > 0 ? z.progress.toFixed(1) + ' / 3 с' : 'Стій нерухомо 3 с', z.x, z.y + 97);
 }
 function drawEntities() {
+  for (const item of game.items) {
+    const colors = { jump: '#ff965d', sniper: '#9aaeff', food: '#83e6a4' };
+    const symbols = { jump: '↗', sniper: '◎', food: '+' };
+    const color = colors[item.type] || '#fff';
+    const pulse = Math.sin(game.time * 4 + item.phase) * 2;
+    circle(item.x, item.y, 24 + pulse, color + '30');
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(item.x, item.y, 20 + pulse, 0, TAU); ctx.stroke();
+    polygon(item.x, item.y, 14, 6, Math.PI / 6, '#17272b', color);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 18px system-ui'; ctx.fillStyle = color;
+    ctx.fillText(symbols[item.type] || '?', item.x, item.y + 1);
+    if (item.type === 'jump' && item.progress > 0) {
+      ctx.strokeStyle = '#fff3ca'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(item.x, item.y, 27, -Math.PI / 2, -Math.PI / 2 + TAU * item.progress / 1.5); ctx.stroke();
+    }
+    ctx.textBaseline = 'alphabetic';
+  }
   for (const gem of game.gems) {
     const y = gem.y + Math.sin(game.time * 3 + gem.phase) * 2;
     const radius = gem.boss ? 14 : 4 + Math.log2(gem.value + 1) * 1.2;
@@ -384,6 +410,13 @@ function drawEntities() {
       circle(s.x, s.y, s.radius * 0.55, '#51caff22');
       continue;
     }
+    if (s.kind === 'Heracles') {
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(Math.atan2(s.dy, s.dx));
+      ctx.fillStyle = '#f0a35488'; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(-66, -8); ctx.lineTo(-66, 8); ctx.closePath(); ctx.fill();
+      circle(0, 0, s.radius, '#f0a354'); circle(5, 0, s.radius * 0.58, '#ffe0a3');
+      ctx.restore();
+      continue;
+    }
     ctx.strokeStyle = color + '77'; ctx.lineWidth = Math.max(3, (s.radius || 4) * 0.65);
     ctx.beginPath(); ctx.moveTo(s.x - s.dx * 17, s.y - s.dy * 17); ctx.lineTo(s.x, s.y); ctx.stroke();
     if (s.kind === 'Artemis') {
@@ -392,6 +425,16 @@ function drawEntities() {
     circle(s.x, s.y, Math.max(4, (s.radius || 5) * 0.65), color);
   }
   const p = game.player;
+  const renderY = p.y - p.jumpHeight;
+  if (p.jump) {
+    ctx.strokeStyle = '#ffb16a99'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+    ctx.beginPath(); ctx.arc(p.jump.targetX, p.jump.targetY, 170, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (p.sniperCharge) {
+    const charge = Math.min(1, p.sniperCharge.elapsed / p.sniperCharge.duration);
+    ctx.strokeStyle = `rgba(255,223,125,${0.35 + charge * 0.6})`; ctx.lineWidth = 3 + charge * 2;
+    ctx.beginPath(); ctx.arc(p.x, renderY, 19 + charge * 16, -Math.PI / 2, -Math.PI / 2 + TAU * charge); ctx.stroke();
+  }
   if (p.god === 'Artemis' && p.charge > 0) {
     ctx.strokeStyle = `rgba(170,255,213,${0.28 + p.charge * 0.65})`;
     ctx.lineWidth = 2 + p.charge * 2;
@@ -399,11 +442,17 @@ function drawEntities() {
   }
   const drop = game.mode === 'intro' ? -100 * (1 - Math.min(1, game.intro / 1.15) ** 2) : 0;
   ctx.globalAlpha = p.invulnerable > 0 && Math.floor(p.invulnerable * 16) % 2 === 0 ? 0.55 : 1;
-  circle(p.x + 2, p.y + 5, 14, '#0a171880');
-  polygon(p.x, p.y + drop, 13, 8, Math.PI / 8, '#42bce8', '#a6e9ff');
-  ctx.save(); ctx.translate(p.x, p.y + drop); ctx.rotate(p.facing);
-  ctx.beginPath(); ctx.moveTo(17, 0); ctx.lineTo(5, -5); ctx.lineTo(5, 5); ctx.closePath();
-  ctx.fillStyle = '#e1fbff'; ctx.fill(); ctx.restore();
+  circle(p.x + 2, p.y + 5, Math.max(7, 14 - p.jumpHeight * 0.025), '#0a171880');
+  if (p.god === 'Heracles') {
+    ctx.fillStyle = '#f0a354'; ctx.beginPath(); ctx.arc(p.x - 4, renderY + drop, 9, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x + 5, renderY + drop, 9, 0, TAU); ctx.fill();
+    circle(p.x, renderY + drop, 8, '#ffe0a3');
+  } else {
+    polygon(p.x, renderY + drop, 13, 8, Math.PI / 8, '#42bce8', '#a6e9ff');
+    ctx.save(); ctx.translate(p.x, renderY + drop); ctx.rotate(p.facing);
+    ctx.beginPath(); ctx.moveTo(17, 0); ctx.lineTo(5, -5); ctx.lineTo(5, 5); ctx.closePath();
+    ctx.fillStyle = '#e1fbff'; ctx.fill(); ctx.restore();
+  }
   ctx.globalAlpha = 1;
   if (p.autoRank) polygon(p.x - 15, p.y + drop + 8, 4, 4, 0, '#ffd45c');
   for (const e of game.effects) {
@@ -436,20 +485,21 @@ function render() {
     ctx.moveTo(x, y - 13); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 13); ctx.stroke();
     if (game.player.cooldown > 0) {
       ctx.strokeStyle = '#f4c878';
+      const cooldownScale = game.player.god === 'Artemis' ? 3 : game.player.god === 'Heracles' ? 0.5 : 1;
       ctx.beginPath(); ctx.arc(x, y, 11, -Math.PI / 2,
-        -Math.PI / 2 + TAU * game.player.cooldown / game.player.interval); ctx.stroke();
+        -Math.PI / 2 + TAU * game.player.cooldown / (game.player.interval * cooldownScale)); ctx.stroke();
     }
     circle(x, y, 1.5, '#fff');
   }
 }
 function rememberRenderPositions() {
   renderPrevious = new Map();
-  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems])
+  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems, ...game.items])
     renderPrevious.set(object, { x: object.x, y: object.y });
 }
 function renderSmooth(alpha) {
   const changed = [];
-  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems]) {
+  for (const object of [game.player, ...game.enemies, ...game.shots, ...game.hostileShots, ...game.gems, ...game.items]) {
     const previous = renderPrevious.get(object);
     if (!previous) continue;
     changed.push([object, object.x, object.y]);

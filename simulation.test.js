@@ -252,10 +252,72 @@ test('each god offers upgrades only at its own level interval', () => {
     g.setGod(god);
     for (let level = 2; level <= 15; level++) {
       g.openChoice('level', level);
-      const powers = g.choice.options.filter(o => /^(zeus|artemis|poseidon)/.test(o.id));
+      const powers = g.choice.options.filter(o => /^(zeus|artemis|poseidon|heracles)/.test(o.id));
       assert.equal(powers.length > 0, level % interval === 0, god + ' level ' + level);
     }
   }
+});
+test('minute items use rising spawn odds before the boss and only one can be carried', () => {
+  const g = playing();
+  g.random = () => 0.4;
+  assert.equal(g.spawnMinuteItem(1), false);
+  assert.equal(g.spawnMinuteItem(2), true);
+  assert.equal(g.items.length, 1);
+  const item = g.items[0];
+  Object.assign(item, { x: g.player.x, y: g.player.y, type: 'food' });
+  g.updateItems(0.02);
+  assert.equal(g.player.item.type, 'food');
+  assert.equal(g.spawnMinuteItem(3), true);
+  Object.assign(g.items[0], { x: g.player.x, y: g.player.y });
+  g.updateItems(0.02);
+  assert.equal(g.items.length, 1);
+  assert.match(g.notice, /вже є предмет/);
+});
+test('jump item captures while standing, then grants a slow invulnerable AoE leap', () => {
+  const g = playing(); g.enemies = [];
+  g.items = [{ type: 'jump', x: g.player.x, y: g.player.y, progress: 0, notifyCooldown: 0 }];
+  g.updateItems(1.5);
+  assert.equal(g.player.item.type, 'jump');
+  g.aimAt(100, 0);
+  assert.equal(g.useItem(), true);
+  assert.equal(g.hurtPlayer(20, { x: g.player.x + 1, y: g.player.y }), false);
+  const x = g.player.x;
+  advance(g, 0.6);
+  assert.ok(g.player.x > x + 100);
+  assert.ok(g.player.jumpHeight > 200);
+  advance(g, 0.7);
+  assert.equal(g.player.jump, null);
+  assert.equal(g.player.item, null);
+});
+test('sniper charge locks movement for five seconds and fires a piercing empowered shot', () => {
+  const g = playing(); g.enemies = [];
+  g.player.item = { type: 'sniper' };
+  g.setGod('Artemis'); g.aimAt(100, 0);
+  assert.equal(g.useItem(), true);
+  const x = g.player.x;
+  advance(g, 5, { x: 1, y: 0 });
+  assert.equal(g.player.x, x);
+  assert.equal(g.player.item, null);
+  assert.equal(g.shots.length, 1);
+  assert.equal(g.shots[0].damage, g.player.damage * 30);
+  assert.equal(g.shots[0].radius, 30);
+  assert.equal(g.shots[0].pierce, true);
+});
+test('food heals a randomized 20 to 50 percent and Heracles punches quickly with vampirism', () => {
+  const g = playing();
+  g.player.health = 50; g.player.item = { type: 'food', healPercent: 0.35 };
+  g.useItem();
+  assert.equal(g.player.health, 92);
+  g.enemies = []; g.setGod('Heracles'); g.player.health = 60;
+  const target = g.spawn(false, 0, true); Object.assign(target, { x: 80, y: 0 });
+  g.player.vampirism = 1;
+  g.fire();
+  assert.equal(g.shots[0].damage, g.player.damage * 2);
+  assert.equal(g.shots[0].radius, 12);
+  assert.equal(g.shots[0].range, 115);
+  g.hitShot(g.shots[0], target);
+  assert.equal(g.player.health, 60.36);
+  assert.ok(g.player.cooldown <= g.player.interval * 0.5);
 });
 test('Zeus lightning deals half damage and bounces after 0.3 seconds', () => {
   const g = playing();

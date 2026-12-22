@@ -122,6 +122,7 @@ h1 { margin: 6px 0; font-size: clamp(22px, 4vw, 30px); line-height: 1.2; }
   .clock { top: 150px; min-width: 105px; padding: 5px 8px; }
   .boss-panel { top: 220px; width: min(280px, 85vw); }
   .controls { bottom: 8px; gap: 7px; padding: 7px; font-size: 10px; }
+  .controls { max-width: calc(100vw - 12px); flex-wrap: wrap; justify-content: center; white-space: normal; }
   .notice { top: auto; bottom: 50px; }
 }
 @media (min-width: 601px) and (max-width: 760px) {
