@@ -169,7 +169,32 @@ function formatTime(seconds) {
   return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
 }
 function formatStat(value) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  const rounded = Math.round((Number(value) + Number.EPSILON) * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+function formatHealth(value) {
+  return (Math.round((Number(value) + Number.EPSILON) * 10) / 10).toFixed(1);
+}
+function renderPlayerStats() {
+  const p = game.player;
+  const rows = [
+    ['Рівень', p.level], ['Здоров’я', formatHealth(p.health) + ' / ' + formatHealth(p.maxHealth)],
+    ['Досвід', p.xp + ' / ' + p.nextXp], ['Шкода пострілу', Math.round(p.damage * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 2 : 1) * p.divineDamageMultiplier)],
+    ['Швидкість руху', Math.round(p.speed)], ['Інтервал атаки', formatStat(p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1)) + ' с'],
+    ['Радіус підбору XP', Math.round(p.pickupRadius)], ['Швидкість захоплення', Math.round(p.captureRate * 100) + '%'],
+    ['Регенерація', formatStat(p.regen) + ' / с'], ['Перезарядка ривка', formatStat(p.dashCooldownBase) + ' с'],
+    ['Сила бога', p.god ? p.god + (p.duet ? ' + ' + p.duet : '') + ' · ' + p.boon : 'Немає'],
+    ['Посилення шкоди', Math.round(p.divineDamageMultiplier * 100) + '%'],
+    ['Вампіризм', formatStat(p.vampirism) + '%'], ['Бічний вартовий', p.autoRank ? 'Ранг ' + p.autoRank + ' · ' + Math.round(p.sidePush) + ' відкидання' : 'Немає'],
+    ['Предмет', p.item ? game.itemName(p.item.type) : 'Немає']
+  ];
+  const panel = $('player-stats');
+  panel.replaceChildren(...rows.map(([label, value]) => {
+    const row = document.createElement('div'); row.className = 'stat-row';
+    const name = document.createElement('span'); name.textContent = label;
+    const amount = document.createElement('strong'); amount.textContent = value;
+    row.append(name, amount); return row;
+  }));
 }
 function updateHud() {
   const p = game.player;
@@ -186,7 +211,7 @@ function updateHud() {
     $('boss-fill').style.width = (hp / max * 100) + '%';
   }
   setText('level', 'Рівень ' + p.level);
-  setText('health-text', formatStat(p.health) + ' / ' + formatStat(p.maxHealth));
+  setText('health-text', formatHealth(p.health) + ' / ' + formatHealth(p.maxHealth));
   setText('xp-text', p.xp + ' / ' + p.nextXp);
   const dashReady = p.dashCooldown <= 0;
   $('dash-status').classList.toggle('ready', dashReady);
@@ -219,6 +244,9 @@ function syncDialog() {
   shownDialog = key;
   const overlay = $('overlay'), options = $('options');
   options.replaceChildren();
+  $('pause-tabs').hidden = game.mode !== 'paused';
+  $('player-stats').hidden = game.mode !== 'paused';
+  options.hidden = false;
   if (!['choice', 'dead', 'paused'].includes(game.mode)) { overlay.hidden = true; return; }
   overlay.hidden = false;
   let choices;
@@ -241,7 +269,16 @@ function syncDialog() {
     $('dialog-kicker').textContent = '2Survival';
     $('dialog-title').textContent = 'Пауза';
     $('dialog-description').textContent = 'Арена чекає.';
+    renderPlayerStats();
+    $('player-stats').hidden = false;
+    options.hidden = true;
     choices = [{ title: 'Продовжити', detail: 'Esc', action: togglePause }, { title: 'Новий забіг', detail: '', action: restart }];
+  }
+  if (game.mode === 'paused') {
+    $('stats-tab').setAttribute('aria-selected', 'true');
+    $('pause-menu-tab').setAttribute('aria-selected', 'false');
+    $('stats-tab').onclick = () => { $('player-stats').hidden = false; options.hidden = true; $('stats-tab').setAttribute('aria-selected', 'true'); $('pause-menu-tab').setAttribute('aria-selected', 'false'); };
+    $('pause-menu-tab').onclick = () => { $('player-stats').hidden = true; options.hidden = false; $('stats-tab').setAttribute('aria-selected', 'false'); $('pause-menu-tab').setAttribute('aria-selected', 'true'); };
   }
   for (const choice of choices) {
     const button = document.createElement('button');
