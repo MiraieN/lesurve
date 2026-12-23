@@ -168,15 +168,15 @@ test('damage upgrades apply the rolled value and record the selected quality', (
   assert.deepEqual(g.player.upgradeHistory.damage, [0, 0, 1]);
   assert.ok(g.soundEvents.includes('choose'));
 });
-test('regeneration upgrade heals continuously at the rolled half to one point rate', () => {
+test('regeneration upgrade heals continuously at one third the former rate', () => {
   const g = playing();
   g.player.health = 100;
   g.mode = 'choice';
-  g.choice = { type: 'level', level: 2, options: [{ id: 'regen', amount: 0.75, qualityIndex: 1 }] };
+  g.choice = { type: 'level', level: 2, options: [{ id: 'regen', amount: 0.25, qualityIndex: 1 }] };
   g.choose('regen');
   advance(g, 1);
-  assert.equal(g.player.regen, 0.75);
-  assert.ok(g.player.health >= 100.7 && g.player.health <= 100.8);
+  assert.equal(g.player.regen, 0.25);
+  assert.ok(g.player.health >= 100.24 && g.player.health <= 100.26);
 });
 test('dash cooldown upgrades reduce the base recharge by the rolled seconds', () => {
   const g = playing();
@@ -272,6 +272,9 @@ test('minute items use rising spawn odds before the boss and only one can be car
   g.updateItems(0.02);
   assert.equal(g.items.length, 1);
   assert.match(g.notice, /вже є предмет/);
+  g.player.item = null;
+  assert.equal(g.spawnMinuteItem(5), true);
+  assert.equal(g.items.length, 2);
 });
 test('jump item captures while standing, then grants a slow invulnerable AoE leap', () => {
   const g = playing(); g.enemies = [];
@@ -289,19 +292,84 @@ test('jump item captures while standing, then grants a slow invulnerable AoE lea
   assert.equal(g.player.jump, null);
   assert.equal(g.player.item, null);
 });
-test('sniper charge locks movement for five seconds and fires a piercing empowered shot', () => {
+test('sniper charge locks movement for three seconds and fires a piercing empowered shot', () => {
   const g = playing(); g.enemies = [];
   g.player.item = { type: 'sniper' };
   g.setGod('Artemis'); g.aimAt(100, 0);
   assert.equal(g.useItem(), true);
   const x = g.player.x;
-  advance(g, 5, { x: 1, y: 0 });
+  advance(g, 2.9, { x: 1, y: 0 });
   assert.equal(g.player.x, x);
+  assert.ok(g.player.sniperCharge);
+  advance(g, 0.2, { x: 1, y: 0 });
   assert.equal(g.player.item, null);
   assert.equal(g.shots.length, 1);
   assert.equal(g.shots[0].damage, g.player.damage * 30);
   assert.equal(g.shots[0].radius, 30);
   assert.equal(g.shots[0].pierce, true);
+});
+test('sniper barrier repels enemies, blocks hits, and destroys incoming shots', () => {
+  const g = playing(); g.enemies = [];
+  g.player.item = { type: 'sniper' }; g.useItem();
+  const enemy = g.spawn(false, 0, true); Object.assign(enemy, { x: 30, y: 0, speed: 0 });
+  g.hostileShots = [{ type: 'shot', x: -80, y: 0, dx: 1, dy: 0, age: 0, speed: 500, damage: 10 }];
+  g.update(0.1);
+  assert.ok(Math.hypot(enemy.x - g.player.x, enemy.y - g.player.y) >= enemy.radius + 47);
+  assert.equal(g.hostileShots.length, 0);
+  assert.equal(g.hurtPlayer(20, { x: 10, y: 0 }), false);
+});
+test('magnet collects every gem and queues every level choice without resuming', () => {
+  const g = playing();
+  g.player.item = { type: 'magnet' };
+  g.gems = Array.from({ length: 20 }, (_, i) => ({ x: i, y: 0, value: 20 }));
+  assert.equal(g.useItem(), true);
+  assert.equal(g.gems.length, 0);
+  assert.equal(g.mode, 'choice');
+  assert.equal(g.choice.level, 2);
+  const queued = g.pendingLevels.length;
+  assert.ok(queued > 1);
+  let offers = 1;
+  while (g.mode === 'choice') {
+    g.choose(g.choice.options[0].id);
+    if (g.mode === 'choice') offers++;
+  }
+  assert.equal(offers, queued + 1);
+  assert.equal(g.player.item, null);
+});
+test('first Artemis upgrade fires three immediate normal-damage arrows', () => {
+  const g = playing(); g.enemies = []; g.setGod('Artemis');
+  g.mode = 'choice'; g.choice = { type: 'level', options: [{ id: 'artemisSpeed', divine: true }] };
+  g.choose('artemisSpeed');
+  assert.equal(g.player.artemisVolley, true);
+  assert.equal(g.fire(), true);
+  assert.equal(g.shots.length, 3);
+  assert.ok(g.shots.every(shot => shot.damage === g.player.damage));
+  assert.equal(g.player.cooldown, g.player.interval);
+});
+test('Poseidon waves last longer after depth upgrades and duet ricochets at route end', () => {
+  const g = playing(); g.enemies = []; g.setGod('Poseidon'); g.setDuet('Artemis');
+  g.player.poseidonDuration = 0.4;
+  g.mode = 'choice'; g.choice = { type: 'level', options: [{ id: 'poseidonSlow', divine: true }] };
+  g.choose('poseidonSlow');
+  assert.equal(g.player.poseidonDuration, 0.41600000000000004);
+  g.makeShot({ x: 1, y: 0 });
+  const wave = g.shots[0];
+  advance(g, 0.42);
+  assert.equal(wave.bounced, true);
+  assert.ok(wave.dx < 0);
+  assert.equal(wave.routeDuration, g.player.poseidonDuration * 0.5);
+  advance(g, wave.routeDuration + 0.05);
+  assert.ok(!g.shots.includes(wave));
+});
+test('Poseidon waves do not pull enemies from behind the hero into the wave', () => {
+  const g = playing(); g.enemies = []; g.setGod('Poseidon');
+  const behind = g.spawn(false, 0, true), ahead = g.spawn(false, 0, true);
+  Object.assign(behind, { x: -22, y: 0, speed: 0 });
+  Object.assign(ahead, { x: 50, y: 0, speed: 0 });
+  g.makeShot({ x: 1, y: 0 });
+  g.update(0.05);
+  assert.equal(behind.health, behind.maxHealth);
+  assert.ok(ahead.health < ahead.maxHealth);
 });
 test('food heals a randomized 20 to 50 percent and Heracles punches quickly with vampirism', () => {
   const g = playing();
@@ -408,10 +476,10 @@ test('waves accelerate enemies and switch to rare-only spawning', () => {
   assert.equal(g.rareChance(), 1);
   assert.ok(g.enemies.some(e => e.elite));
 });
-test('five-minute boss summons minions and fires at the player', () => {
+test('scheduled boss summons minions and fires at the player', () => {
   const g = playing();
   g.enemies = [];
-  g.time = 299.99; g.nextHorde = 360;
+  g.time = 299.99; g.nextHorde = 360; g.nextBoss = 300;
   g.update(0.02);
   const boss = g.enemies.find(e => e.boss);
   assert.ok(boss);
@@ -421,7 +489,8 @@ test('five-minute boss summons minions and fires at the player', () => {
   assert.equal(g.enemies.filter(e => e.minion).length, 10);
   assert.equal(g.hostileShots.length, 1);
   assert.equal(g.hostileShots[0].type, 'rocket');
-  assert.equal(g.hostileShots[0].speed, 150);
+  assert.equal(g.hostileShots[0].speed, 165);
+  assert.equal(g.hostileShots[0].damage, 32);
   assert.equal(g.hostileShots[0].trail.length, 1);
   const hp = g.player.health;
   g.hostileShots = [{ x: g.player.x - 10, y: g.player.y, dx: 1, dy: 0, age: 0 }];
@@ -429,6 +498,17 @@ test('five-minute boss summons minions and fires at the player', () => {
   assert.ok(g.player.health < hp);
   g.damageEnemy(boss, 10000);
   assert.equal(g.gems.at(-1).value, 50);
+});
+test('bosses arrive every 150 seconds, double after ten minutes, and trigger a one-second haste', () => {
+  const g = playing(); g.enemies = [];
+  g.time = 599.99; g.nextBoss = 600; g.nextHorde = 1000; g.bossHasteNextAt = 600;
+  g.update(0.02);
+  const bosses = g.enemies.filter(enemy => enemy.boss);
+  assert.equal(bosses.length, 2);
+  assert.ok(bosses[1].maxHealth > bosses[0].maxHealth);
+  assert.ok(bosses[1].radius > bosses[0].radius);
+  assert.equal(g.bossHasteUntil, 601);
+  assert.equal(g.nextBoss, 750);
 });
 test('the first rare enemy fires aimed regular shots', () => {
   const g = playing();

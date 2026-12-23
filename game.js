@@ -179,7 +179,7 @@ function renderPlayerStats() {
   const p = game.player;
   const rows = [
     ['Рівень', p.level], ['Здоров’я', formatHealth(p.health) + ' / ' + formatHealth(p.maxHealth)],
-    ['Досвід', p.xp + ' / ' + p.nextXp], ['Шкода пострілу', Math.round(p.damage * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 2 : 1) * p.divineDamageMultiplier)],
+    ['Досвід', p.xp + ' / ' + p.nextXp], ['Шкода пострілу', Math.round(p.damage * (p.god === 'Artemis' ? (p.artemisVolley ? 1 : 3) : p.god === 'Zeus' ? 0.5 : p.god === 'Heracles' ? 2 : 1) * p.divineDamageMultiplier) + (p.god === 'Artemis' && p.artemisVolley ? ' × 3' : '')],
     ['Швидкість руху', Math.round(p.speed)], ['Інтервал атаки', formatStat(p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1)) + ' с'],
     ['Радіус підбору XP', Math.round(p.pickupRadius)], ['Швидкість захоплення', Math.round(p.captureRate * 100) + '%'],
     ['Регенерація', formatStat(p.regen) + ' / с'], ['Перезарядка ривка', formatStat(p.dashCooldownBase) + ' с'],
@@ -224,7 +224,7 @@ function updateHud() {
     p.pickupRadius > 70 && 'Магніт XP · ' + Math.round((p.pickupRadius / 70 - 1) * 100) + '%',
     p.captureRate > 1 && 'Захоплення · ' + Math.round((p.captureRate - 1) * 100) + '%',
     p.item && 'Предмет · ' + game.itemName(p.item.type) + ' · Space',
-    p.sniperCharge && 'Заряд · ' + Math.min(5, p.sniperCharge.elapsed).toFixed(1) + ' / 5 с',
+    p.sniperCharge && 'Заряд · ' + Math.min(p.sniperCharge.duration, p.sniperCharge.elapsed).toFixed(1) + ' / ' + p.sniperCharge.duration + ' с',
     p.vampirism > 0 && 'Вампіризм · ' + p.vampirism.toFixed(1) + '%',
     p.heraclesDash && 'Ривок-удар',
     p.regen > 0 && 'Регенерація · ' + p.regen.toFixed(1).replace('.', ',') + '/с',
@@ -366,8 +366,8 @@ function drawZone(z) {
 }
 function drawEntities() {
   for (const item of game.items) {
-    const colors = { jump: '#ff965d', sniper: '#9aaeff', food: '#83e6a4' };
-    const symbols = { jump: '↗', sniper: '◎', food: '+' };
+    const colors = { jump: '#ff965d', sniper: '#9aaeff', food: '#83e6a4', magnet: '#f17bdf' };
+    const symbols = { jump: '↗', sniper: '◎', food: '+', magnet: '✧' };
     const color = colors[item.type] || '#fff';
     const pulse = Math.sin(game.time * 4 + item.phase) * 2;
     circle(item.x, item.y, 24 + pulse, color + '30');
@@ -469,8 +469,10 @@ function drawEntities() {
   }
   if (p.sniperCharge) {
     const charge = Math.min(1, p.sniperCharge.elapsed / p.sniperCharge.duration);
+    ctx.fillStyle = '#82d9ff12'; ctx.beginPath(); ctx.arc(p.x, renderY, 50, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#8edfffaa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, renderY, 50, 0, TAU); ctx.stroke();
     ctx.strokeStyle = `rgba(255,223,125,${0.35 + charge * 0.6})`; ctx.lineWidth = 3 + charge * 2;
-    ctx.beginPath(); ctx.arc(p.x, renderY, 19 + charge * 16, -Math.PI / 2, -Math.PI / 2 + TAU * charge); ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, renderY, 58, -Math.PI / 2, -Math.PI / 2 + TAU * charge); ctx.stroke();
   }
   if (p.god === 'Artemis' && p.charge > 0) {
     ctx.strokeStyle = `rgba(170,255,213,${0.28 + p.charge * 0.65})`;
@@ -522,7 +524,7 @@ function render() {
     ctx.moveTo(x, y - 13); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 13); ctx.stroke();
     if (game.player.cooldown > 0) {
       ctx.strokeStyle = '#f4c878';
-      const cooldownScale = game.player.god === 'Artemis' ? 3 : game.player.god === 'Heracles' ? 0.5 : 1;
+      const cooldownScale = game.player.god === 'Artemis' && !game.player.artemisVolley ? 3 : game.player.god === 'Heracles' ? 0.5 : 1;
       ctx.beginPath(); ctx.arc(x, y, 11, -Math.PI / 2,
         -Math.PI / 2 + TAU * game.player.cooldown / (game.player.interval * cooldownScale)); ctx.stroke();
     }

@@ -41,8 +41,10 @@ export class Game {
     this.spawnTimer = 0;
     this.rareTimer = 0;
     this.nextHorde = 60;
-    this.nextBoss = 300;
+    this.nextBoss = 150;
     this.bossCount = 0;
+    this.bossHasteNextAt = 600;
+    this.bossHasteUntil = 0;
     this.postBossGiftSpawned = false;
     this.postBossGiftUsed = false;
     this.smallWaves = 0;
@@ -73,9 +75,9 @@ export class Game {
       upgradeHistory: {},
       slip: 0, invulnerable: 0, autoRank: 0, autoCooldown: 0,
       dashCooldown: 0, dashCooldownBase: DASH_COOLDOWN, dashTime: 0, dashX: 0, dashY: 0, sidePush: 45,
-      zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3, artemisBounce: false, charge: 0,
+      zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3, artemisBounce: false, artemisVolley: false, charge: 0,
       divineDamageMultiplier: 1,
-      poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2,
+      poseidonSize: 3, poseidonSpeed: 340, poseidonDuration: 1.2, poseidonTransfers: 2,
       item: null, jump: null, jumpHeight: 0, sniperCharge: null,
       vampirism: 0, heraclesDash: false
     };
@@ -99,7 +101,7 @@ export class Game {
       health: [[10, 'чутка'], [20, 'норм так'], [30, 'немало']],
       pickup: [[15, 'чутка'], [25, 'норм так'], [35, 'немало']],
       captureRate: [[15, 'чутка'], [25, 'норм так'], [35, 'немало']],
-      regen: [[0.5, 'чутка'], [0.75, 'норм так'], [1, 'немало']],
+      regen: [[0.17, 'чутка'], [0.25, 'норм так'], [0.33, 'немало']],
       sidePush: [[15, 'чутка'], [30, 'норм так'], [45, 'немало']],
       dashCooldown: [[0.2, 'чутка'], [0.3, 'норм так'], [0.4, 'немало']],
       heraclesVampirism: [[0.3, 'чутка'], [0.6, 'норм так'], [1, 'немало']]
@@ -182,10 +184,13 @@ export class Game {
     boss.y = p.y + Math.sin(angle) * (v.bottom - v.top) * 0.38;
     constrain(boss, 30);
     this.bossCount++;
-    Object.assign(boss, { boss: true, radius: 29, health: 850 + (this.bossCount - 1) * 200,
-      maxHealth: 850 + (this.bossCount - 1) * 200, xpValue: 50, speed: 78,
+    const tier = this.bossCount - 1;
+    const health = Math.round(850 * Math.pow(1.45, tier));
+    Object.assign(boss, { boss: true, radius: 29 * Math.pow(1.12, tier), health,
+      maxHealth: health, xpValue: 50 + tier * 10, speed: 78 * Math.pow(1.06, tier),
       summonTimer: 2.5, shotTimer: 2, orbit: this.bossCount % 2 ? 1 : -1 });
-    this.summonMinions(boss, 6);
+    this.summonMinions(boss, 6 + Math.min(8, tier));
+    if (this.time >= 600 && this.bossHasteNextAt < this.time) this.bossHasteNextAt = this.time + 10;
     this.sound('boss');
     this.notify('Бос на арені!');
     return boss;
@@ -198,9 +203,9 @@ export class Game {
       age: 0, speed: 380, damage: 36, radius: 25 });
   }
   spawnMinuteItem(minute) {
-    const chance = [0.3, 0.5, 0.7, 1][minute - 1] || 0;
-    if (minute > 4 || this.time >= this.nextBoss || this.random() >= chance) return false;
-    const types = ['jump', 'sniper', 'food'];
+    const chance = [0.3, 0.5, 0.7, 1][Math.min(3, minute - 1)] || 0;
+    if (minute < 1 || this.random() >= chance) return false;
+    const types = ['jump', 'sniper', 'food', 'magnet'];
     const type = types[Math.floor(this.random() * types.length)];
     const angle = this.random() * TAU, radius = 300 + this.random() * 280;
     const item = { type, x: this.player.x + Math.cos(angle) * radius,
@@ -212,7 +217,7 @@ export class Game {
     return true;
   }
   itemName(type) {
-    return ({ jump: 'Стрибок у натовп', sniper: 'Снайперський постріл', food: 'Їжа' })[type] || 'Предмет';
+    return ({ jump: 'Стрибок у натовп', sniper: 'Снайперський постріл', food: 'Їжа', magnet: 'Магніт досвіду' })[type] || 'Предмет';
   }
   useItem() {
     const p = this.player, item = p.item;
@@ -228,10 +233,22 @@ export class Game {
       return true;
     }
     if (item.type === 'sniper') {
-      p.sniperCharge = { elapsed: 0, duration: 5 };
+      p.sniperCharge = { elapsed: 0, duration: 3 };
       p.vx = p.vy = 0;
-      this.notify('Заряд снайперського пострілу: стій 5 секунд.');
+      this.notify('Заряд пострілу: бар’єр тримає ворогів і снаряди 3 секунди.');
       this.sound('divine');
+      return true;
+    }
+    if (item.type === 'magnet') {
+      p.item = null;
+      const total = this.gems.reduce((sum, gem) => sum + gem.value, 0);
+      this.gems = [];
+      if (total > 0) {
+        this.gainXp(total);
+        this.sound('pickup');
+        this.notify('Магніт зібрав увесь досвід: +' + total + ' XP.');
+        if (this.pendingLevels.length) this.openChoice('level', this.pendingLevels.shift());
+      } else this.notify('Магніт не знайшов досвіду на арені.');
       return true;
     }
     if (item.type === 'food') {
@@ -316,7 +333,7 @@ export class Game {
   }
   hurtPlayer(amount, source, knockback = 150) {
     const p = this.player;
-    if (p.invulnerable > 0 || p.dashTime > 0 || p.jump || p.health <= 0) return false;
+    if (p.invulnerable > 0 || p.dashTime > 0 || p.jump || p.sniperCharge || p.health <= 0) return false;
     p.health = Math.max(0, p.health - amount);
     this.sound('hurt');
     p.invulnerable = 0.6;
@@ -339,9 +356,10 @@ export class Game {
     const p = this.player, d = distance(boss, p);
     const toward = unit(p.x - boss.x, p.y - boss.y);
     const radial = d > 320 ? 1 : d < 180 ? -1 : 0;
+    const haste = this.time < this.bossHasteUntil ? 1.5 : 1;
     const v = approach(boss.vx, boss.vy,
-      toward.x * radial * boss.speed - toward.y * boss.orbit * 48,
-      toward.y * radial * boss.speed + toward.x * boss.orbit * 48, 240 * dt);
+      toward.x * radial * boss.speed * haste - toward.y * boss.orbit * 48 * haste,
+      toward.y * radial * boss.speed * haste + toward.x * boss.orbit * 48 * haste, 240 * haste * dt);
     boss.vx = v.x; boss.vy = v.y;
     boss.x += (boss.vx + boss.pushX) * dt; boss.y += (boss.vy + boss.pushY) * dt;
     boss.pushX *= Math.exp(-7 * dt); boss.pushY *= Math.exp(-7 * dt);
@@ -351,7 +369,7 @@ export class Game {
     if (boss.shotTimer <= 0) {
       const aim = unit(p.x - boss.x, p.y - boss.y);
       if (aim.x || aim.y) this.hostileShots.push({ type: 'rocket', x: boss.x, y: boss.y,
-        dx: aim.x, dy: aim.y, age: 0, speed: 150, damage: 16, turnRate: 0.7, trail: [] });
+        dx: aim.x, dy: aim.y, age: 0, speed: 165, damage: 32, turnRate: 0.7, trail: [] });
       boss.shotTimer = 1.9;
     }
     if (distance(boss, p) < boss.radius + 13) this.hurtPlayer(12, boss);
@@ -359,9 +377,14 @@ export class Game {
   fire() {
     const p = this.player;
     if (this.mode !== 'playing' || p.cooldown > 0) return false;
-    this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) });
+    if (p.god === 'Artemis' && p.artemisVolley) {
+      for (const spread of [-0.12, 0, 0.12]) {
+        const angle = p.facing + spread;
+        this.makeShot({ x: Math.cos(angle), y: Math.sin(angle) });
+      }
+    } else this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) });
     this.sound('shoot');
-    p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1);
+    p.cooldown = p.interval * (p.god === 'Artemis' && !p.artemisVolley ? 3 : p.god === 'Heracles' ? 0.5 : 1);
     p.charge = 0;
     return true;
   }
@@ -369,7 +392,7 @@ export class Game {
     const p = this.player;
     const kind = auto ? 'side' : p.god;
     if (kind === 'Zeus') { this.castLightning(direction, x, y, Math.max(1, Math.round(damage / 2))); return; }
-    if (kind === 'Artemis') damage *= 3 * p.divineDamageMultiplier;
+    if (kind === 'Artemis') damage *= (p.artemisVolley ? 1 : 3) * p.divineDamageMultiplier;
     else if (kind === 'Poseidon') damage *= p.divineDamageMultiplier;
     else if (kind === 'Heracles') damage *= 2 * p.divineDamageMultiplier;
     this.shots.push({
@@ -377,6 +400,7 @@ export class Game {
       speed: kind === 'side' ? 600 : kind === 'Poseidon' ? p.poseidonSpeed : kind === 'Artemis' ? p.artemisSpeed : 520,
       radius: special.radius ?? (kind === 'Poseidon' ? 17 * p.poseidonSize : kind === 'Artemis' ? 10 : kind === 'Heracles' ? 12 : 5),
       range: special.range ?? (kind === 'Heracles' ? 115 : Infinity), travel: 0,
+      routeDuration: kind === 'Poseidon' ? p.poseidonDuration : 0, initialSpeed: kind === 'Poseidon' ? p.poseidonSpeed : 0,
       pierce: special.pierce || false, age: 0, hit: new Set(), bounced: false, targetId
     });
   }
@@ -546,11 +570,11 @@ export class Game {
           const rare = !p.artemisBounce && this.random() < 0.1;
           divine = rare
             ? { id: 'artemisBounce', title: 'Відлуння Артеміди', detail: 'Один рикошет від межі арени · рідкісне', divine: true, rare: true }
-            : { id: 'artemisSpeed', title: 'Швидкість Артеміди', detail: '+20% до швидкості снаряда', divine: true };
+            : { id: 'artemisSpeed', title: 'Тройний залп Артеміди', detail: 'Миттєво випускає 3 стріли без множника шкоди · +20% швидкість', divine: true };
         } else if (p.god === 'Poseidon') {
           const upgrades = [
             { id: 'poseidonSize', title: 'Приплив', detail: '+25% до розміру хвилі', divine: true },
-            { id: 'poseidonSlow', title: 'Глибина', detail: 'На 15% повільніша хвиля', divine: true },
+            { id: 'poseidonSlow', title: 'Глибина', detail: 'На 15% повільніша хвиля, летить на 4% довше', divine: true },
             { id: 'poseidonPush', title: 'Течія', detail: '+1 до кількості переданих відкидань', divine: true }
           ];
           divine = upgrades[Math.floor(this.random() * upgrades.length)];
@@ -608,10 +632,10 @@ export class Game {
     if (selected.divine && !id.startsWith('refuseBlessing:')) p.divineDamageMultiplier *= p.upgradeBoost;
     if (id === 'zeusBounce') { p.zeusBounces++; p.boon++; }
     if (id === 'zeusBolts') { p.zeusBolts = true; p.boon++; }
-    if (id === 'artemisSpeed') { p.artemisSpeed *= 1 + 0.2 * p.upgradeBoost; p.boon++; }
+    if (id === 'artemisSpeed') { p.artemisSpeed *= 1 + 0.2 * p.upgradeBoost; p.artemisVolley = true; p.boon++; }
     if (id === 'artemisBounce') { p.artemisBounce = true; p.boon++; }
     if (id === 'poseidonSize') { p.poseidonSize *= 1 + 0.25 * p.upgradeBoost; p.boon++; }
-    if (id === 'poseidonSlow') { p.poseidonSpeed = Math.max(80, p.poseidonSpeed * (1 - 0.15 * p.upgradeBoost)); p.boon++; }
+    if (id === 'poseidonSlow') { p.poseidonSpeed = Math.max(80, p.poseidonSpeed * (1 - 0.15 * p.upgradeBoost)); p.poseidonDuration *= 1.04; p.boon++; }
     if (id === 'poseidonPush') { p.poseidonTransfers++; p.boon++; }
     if (id === 'heraclesDash') { p.heraclesDash = true; p.boon++; }
     if (this.choice.type === 'duet') {
@@ -627,7 +651,7 @@ export class Game {
     const p = this.player;
     if (p.god === god) return;
     Object.assign(p, { god, boon: 1, zeusBounces: 1, zeusBolts: false, artemisSpeed: 520 / 3,
-      artemisBounce: false, poseidonSize: 3, poseidonSpeed: 340, poseidonTransfers: 2,
+      artemisBounce: false, artemisVolley: false, poseidonSize: 3, poseidonSpeed: 340, poseidonDuration: 1.2, poseidonTransfers: 2,
       vampirism: 0, heraclesDash: false });
   }
   setDuet(god) {
@@ -645,8 +669,10 @@ export class Game {
       ? 'Дотики відкинутих ворогів вражає блискавка на ⅙ шкоди' : 'Блискавки Зевса відкидають цілі хвилею';
     if (pair === 'Artemis+Zeus') return primary === 'Artemis'
       ? 'Влучання випускає блискавку на ⅙ шкоди' : '+1 відскок блискавки; малі розряди по ворогах';
+    if (primary === 'Poseidon' && secondary === 'Artemis')
+      return 'Хвиля рикошетить від кінця маршруту й летить назад половину часу';
     return primary === 'Artemis'
-      ? 'Стріли відкидають ворогів і передають хвилю далі' : 'Хвиля один раз рикошетить від межі арени';
+      ? 'Стріли відкидають ворогів і передають хвилю далі' : 'Хвиля один раз рикошетить від кінця маршруту';
   }
   spawnPostBossGifts() {
     if (this.postBossGiftSpawned || this.postBossGiftUsed) return;
@@ -688,9 +714,13 @@ export class Game {
     if (this.mode !== 'playing') return;
     const p = this.player;
     this.time += dt;
+    while (this.time >= this.bossHasteNextAt) {
+      this.bossHasteUntil = this.bossHasteNextAt + 1;
+      this.bossHasteNextAt += 10;
+    }
     this.noticeTime = Math.max(0, this.noticeTime - dt);
     p.cooldown = Math.max(0, p.cooldown - dt);
-    p.charge = p.god === 'Artemis' ? Math.max(0, 1 - p.cooldown / (p.interval * 3)) : 0;
+    p.charge = p.god === 'Artemis' && !p.artemisVolley ? Math.max(0, 1 - p.cooldown / (p.interval * 3)) : 0;
     p.dashCooldown = Math.max(0, p.dashCooldown - dt);
     if (fireHeld && !p.jump && !p.sniperCharge) this.fire();
     p.slip = Math.max(0, p.slip - dt);
@@ -724,7 +754,7 @@ export class Game {
         this.makeShot({ x: Math.cos(p.facing), y: Math.sin(p.facing) }, false, p.x, p.y,
           p.damage * 10, true, null, { radius, pierce: true, range: Infinity });
         p.item = null; p.sniperCharge = null;
-        p.cooldown = p.interval * (p.god === 'Artemis' ? 3 : p.god === 'Heracles' ? 0.5 : 1);
+        p.cooldown = p.interval * (p.god === 'Artemis' && !p.artemisVolley ? 3 : p.god === 'Heracles' ? 0.5 : 1);
         p.charge = 0;
         this.sound('shoot');
         this.notify('Снайперський постріл!');
@@ -749,7 +779,8 @@ export class Game {
     }
     while (this.time >= this.nextBoss) {
       this.spawnBoss();
-      this.nextBoss += 300;
+      if (this.time >= 600) this.spawnBoss();
+      this.nextBoss += 150;
     }
     if (this.spawnTimer >= 1.9) {
       this.spawnTimer -= 1.9;
@@ -787,14 +818,23 @@ export class Game {
         const len = Math.hypot(dx, dy);
         if (len > 0 && len < desired) { sx += dx / len * (1 - len / desired); sy += dy / len * (1 - len / desired); }
       }
-      const speed = e.speed * this.enemySpeedScale;
-      const v = approach(e.vx, e.vy, heading.x * speed + sx * 180, heading.y * speed + sy * 180, 420 * this.enemySpeedScale * dt);
+      const haste = this.time < this.bossHasteUntil ? 1.5 : 1;
+      const speed = e.speed * this.enemySpeedScale * haste;
+      const v = approach(e.vx, e.vy, heading.x * speed + sx * 180 * haste, heading.y * speed + sy * 180 * haste, 420 * this.enemySpeedScale * haste * dt);
       e.vx = v.x; e.vy = v.y;
       e.x += (e.vx + e.pushX) * dt; e.y += (e.vy + e.pushY) * dt;
       const drag = e.pushChain ? 3.5 : 7;
       e.pushX *= Math.exp(-drag * dt); e.pushY *= Math.exp(-drag * dt);
       if (e.pushChain && Math.hypot(e.pushX, e.pushY) < 25) e.pushChain = null;
       constrain(e, e.radius);
+      if (p.sniperCharge) {
+        const barrierDistance = e.radius + 48, fromPlayer = distance(e, p);
+        if (fromPlayer < barrierDistance) {
+          const away = unit(e.x - p.x, e.y - p.y);
+          e.x = p.x + (away.x || 1) * barrierDistance; e.y = p.y + away.y * barrierDistance;
+          constrain(e, e.radius);
+        }
+      }
       e.attack -= dt;
       if (distance(e, p) < e.radius + 13 && e.attack <= 0 && p.invulnerable <= 0) {
         if (this.hurtPlayer(e.rare ? 5 : e.minion ? 5 : 8, e) && e.rare) p.slip = 7;
@@ -822,10 +862,14 @@ export class Game {
         if (s.trail.length > 14) s.trail.shift();
       }
       s.x += s.dx * (s.speed || 240) * dt; s.y += s.dy * (s.speed || 240) * dt; s.age += dt;
+      if (p.sniperCharge && segmentHit(old, s, p, 52)) {
+        this.effects.push({ x: p.x, y: p.y, color: '#91dfff', radius: 52, age: 0, duration: 0.12 });
+        return false;
+      }
       if (segmentHit(old, s, p, s.radius || (s.type === 'rocket' ? 14 : 12))) {
         this.hurtPlayer(s.damage || 12, old, s.type === 'divine' ? 180 : s.type === 'rocket' ? 125 : 90); return false;
       }
-      return s.age < 6 && insideArena(s);
+      return s.age < (s.type === 'rocket' ? 12 : 6) && (s.type === 'rocket' || insideArena(s));
     });
     if (p.health <= 0) { this.mode = 'dead'; return; }
     p.dashTime = Math.max(0, p.dashTime - dt);
@@ -862,15 +906,13 @@ export class Game {
       if (s.travel >= s.range) s.dead = true;
       if (s.kind === 'Poseidon') {
         s.speed *= Math.exp(-1.8 * dt);
-        if (s.speed < 45 || s.age > 1.2) s.dead = true;
-      }
-      if (s.kind === 'Poseidon' && p.duet === 'Artemis' && !insideArena(s, 2)) {
-        if (!s.bounced) {
-          constrain(s, 2);
-          const n = unit(s.x / (ARENA.x * ARENA.x), s.y / (ARENA.y * ARENA.y));
-          const dot = s.dx * n.x + s.dy * n.y;
-          s.dx -= 2 * dot * n.x; s.dy -= 2 * dot * n.y; s.bounced = true;
-        } else s.dead = true;
+        if (s.age >= s.routeDuration) {
+          if (p.duet === 'Artemis' && !s.bounced) {
+            s.bounced = true; s.age = 0; s.dx *= -1; s.dy *= -1;
+            s.routeDuration = p.poseidonDuration * 0.5;
+            s.speed = s.initialSpeed * 0.65;
+          } else s.dead = true;
+        }
       }
       if (s.kind === 'Artemis' && !insideArena(s, 2)) {
         if (p.artemisBounce && !s.bounced) {
@@ -881,7 +923,8 @@ export class Game {
         } else s.dead = true;
       }
       for (const e of this.enemies) {
-        if (!e.dead && !s.hit.has(e.id) && segmentHit(old, s, e, e.radius + s.radius)) {
+        const inFrontOfHero = s.kind !== 'Poseidon' || (e.x - p.x) * s.dx + (e.y - p.y) * s.dy > 36;
+        if (!e.dead && inFrontOfHero && !s.hit.has(e.id) && segmentHit(old, s, e, e.radius + s.radius)) {
           if (this.hitShot(s, e) && !s.pierce) { s.dead = true; break; }
         }
       }
